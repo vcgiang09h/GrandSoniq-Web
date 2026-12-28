@@ -1,17 +1,46 @@
-import { useState } from 'react';
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
 import { accessSummary, ROLES } from '@/auth/permissions';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { PageHeader, TierPill } from '@/components/StatusTag';
+import { getFirebaseServices, isFirestoreStoreEnabled } from '@/lib/firebase';
+import { formatDate } from '@/lib/format';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
+import {
+  revokeDeviceSession,
+  revokeOtherDeviceSessions,
+  subscribeUserDevices,
+  type DeviceSessionRecord,
+} from '@/services/deviceSession';
 import type { UserSettings } from '@/lib/types';
 
 export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void }) {
-  const { role, openAccessModal } = useAuth();
-  const { data, currentProfile, updateSettings, updateAccountProfile, exportPersonalData, mutate } = useDemoStore();
+  const { role, openAccessModal, firebaseUser, signOutUser } = useAuth();
+  const { data, currentProfile, updateSettings, updateAccountProfile, exportPersonalData, changePassword, showToast } = useDemoStore();
   const { vinylMode, toggleVinylMode } = useAudio();
+
+  const [devices, setDevices] = useState<DeviceSessionRecord[]>([]);
+  useEffect(() => {
+    if (!isFirestoreStoreEnabled || !firebaseUser?.uid) return;
+    const services = getFirebaseServices();
+    if (!services) return;
+    return subscribeUserDevices(
+      services.db,
+      firebaseUser.uid,
+      setDevices,
+      () => {
+        showToast('Phiên đăng nhập này đã bị đăng xuất từ thiết bị khác.');
+        void signOutUser();
+      }
+    );
+  }, [firebaseUser?.uid, showToast, signOutUser]);
+
+  const activeDevices = devices.filter((d) => d.sessionStatus === 'active');
+  const thisDevice = activeDevices.find((d) => d.isCurrent);
+  const otherDevices = activeDevices.filter((d) => !d.isCurrent);
 
   const s = accessSummary(role);
   const st = data.userSettings;
@@ -31,6 +60,8 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
   const [nextPw, setNextPw] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [pwErr, setPwErr] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [revokePromptOpen, setRevokePromptOpen] = useState(false);
 
   const toggle = (key: keyof UserSettings, title: string, sub: string, disabled = false) => (
     <div className="settings-row">
@@ -62,18 +93,53 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
     setPErr('');
   };
 
-  const handleSavePassword = (e: React.FormEvent) => {
+  const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (pwBusy) return;
     if (nextPw !== confirmPw) {
       setPwErr('Mật khẩu xác nhận không khớp.');
       return;
     }
-    mutate((prev) => prev, { toast: 'Đã đổi mật khẩu thành công.', audit: { role, what: 'Đổi mật khẩu', target: p.name } });
-    setPwOpen(false);
-    setOldPw('');
-    setNextPw('');
-    setConfirmPw('');
     setPwErr('');
+    setPwBusy(true);
+    try {
+      const currentFbUser = isFirestoreStoreEnabled ? getFirebaseServices()?.auth.currentUser ?? null : null;
+      const hasPasswordProvider = Boolean(
+        currentFbUser?.providerData?.some((pd) => pd.providerId === 'password')
+      );
+      if (currentFbUser && currentFbUser.email && hasPasswordProvider) {
+        const cred = EmailAuthProvider.credential(currentFbUser.email, oldPw);
+        await reauthenticateWithCredential(currentFbUser, cred);
+        await updatePassword(currentFbUser, nextPw);
+        showToast('Đã cập nhật mật khẩu thành công.');
+      } else {
+        changePassword(role);
+      }
+      setPwOpen(false);
+      setOldPw('');
+      setNextPw('');
+      setConfirmPw('');
+      // Nếu còn thiết bị khác đang hoạt động (hoặc chưa kiểm tra được ở chế độ Firestore), hỏi người dùng giữ hay đăng xuất
+      if (otherDevices.length > 0 || (isFirestoreStoreEnabled && firebaseUser && devices.length === 0)) {
+        setRevokePromptOpen(true);
+      }
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        setPwErr('Mật khẩu hiện tại không đúng.');
+      } else if (code === 'auth/weak-password') {
+        setPwErr('Mật khẩu mới quá yếu (cần ít nhất 6 ký tự).');
+      } else if (code === 'auth/requires-recent-login') {
+        setPwErr('Vui lòng đăng nhập lại trước khi đổi mật khẩu.');
+      } else {
+        setPwErr(err instanceof Error ? err.message : 'Không thể đổi mật khẩu.');
+      }
+    } finally {
+      setPwBusy(false);
+    }
   };
 
   const tierText = s.isLocked
@@ -302,6 +368,68 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
         </div>
       </section>
 
+      {isFirestoreStoreEnabled && firebaseUser ? (
+        <section className="settings-group">
+          <div className="line" style={{ marginBottom: 8 }}>
+            <h3>Thiết bị đăng nhập</h3>
+            {otherDevices.length > 0 ? (
+              <button
+                type="button"
+                className="btn small danger"
+                onClick={() => {
+                  const services = getFirebaseServices();
+                  if (!services) return;
+                  void revokeOtherDeviceSessions(services.db, devices).then((count) => {
+                    showToast(`Đã đăng xuất ${count} thiết bị khác.`);
+                  });
+                }}
+              >
+                Đăng xuất tất cả thiết bị khác
+              </button>
+            ) : null}
+          </div>
+          {thisDevice ? (
+            <div className="device-card">
+              <div className="device-meta">
+                <b>{thisDevice.deviceName} · Thiết bị này</b>
+                <small>
+                  {thisDevice.platform} {thisDevice.appVersion ? `· ${thisDevice.appVersion}` : ''} · Hoạt động:{' '}
+                  {thisDevice.lastActiveAt ? formatDate(thisDevice.lastActiveAt) : 'Vừa xong'}
+                </small>
+              </div>
+              <TierPill tone="lime">Đang hoạt động</TierPill>
+            </div>
+          ) : null}
+          {otherDevices.map((dev) => (
+            <div key={dev.deviceId} className="device-card">
+              <div className="device-meta">
+                <b>{dev.deviceName}</b>
+                <small>
+                  {dev.platform} {dev.appVersion ? `· ${dev.appVersion}` : ''} · Hoạt động:{' '}
+                  {dev.lastActiveAt ? formatDate(dev.lastActiveAt) : '—'}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="btn small danger"
+                onClick={() => {
+                  const services = getFirebaseServices();
+                  if (!services) return;
+                  void revokeDeviceSession(services.db, dev.deviceId).then(() => {
+                    showToast(`Đã đăng xuất thiết bị ${dev.deviceName}.`);
+                  });
+                }}
+              >
+                Đăng xuất
+              </button>
+            </div>
+          ))}
+          {!thisDevice && !otherDevices.length ? (
+            <p className="sub">Chưa ghi nhận phiên thiết bị nào.</p>
+          ) : null}
+        </section>
+      ) : null}
+
       <DialogModal open={profileOpen} title="Thông tin cá nhân" onClose={() => setProfileOpen(false)}>
         <form onSubmit={handleSaveProfile}>
           <div className="form-grid">
@@ -340,8 +468,8 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
         </form>
       </DialogModal>
 
-      <DialogModal open={pwOpen} title="Đổi mật khẩu" onClose={() => setPwOpen(false)}>
-        <form onSubmit={handleSavePassword}>
+      <DialogModal open={pwOpen} title="Đổi mật khẩu" onClose={() => setPwOpen(false)} busy={pwBusy}>
+        <form onSubmit={(e) => void handleSavePassword(e)}>
           <div className="form-grid">
             <label className="field">
               Mật khẩu hiện tại
@@ -358,14 +486,58 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
           </div>
           {pwErr ? <p className="error" role="alert">{pwErr}</p> : null}
           <div className="modal-actions">
-            <button type="button" className="btn" onClick={() => setPwOpen(false)}>
+            <button type="button" className="btn" disabled={pwBusy} onClick={() => setPwOpen(false)}>
               Hủy
             </button>
-            <button type="submit" className="btn primary">
-              Cập nhật
+            <button type="submit" className="btn primary" disabled={pwBusy}>
+              {pwBusy ? 'Đang cập nhật...' : 'Cập nhật'}
             </button>
           </div>
         </form>
+      </DialogModal>
+
+      <DialogModal
+        open={revokePromptOpen}
+        title="Bảo mật thiết bị sau đổi mật khẩu"
+        onClose={() => setRevokePromptOpen(false)}
+      >
+        <div className="form-grid">
+          <p className="sub">
+            {otherDevices.length > 0
+              ? `Mật khẩu đã được cập nhật. Hiện có ${otherDevices.length} thiết bị khác đang đăng nhập tài khoản này. Bạn muốn giữ đăng nhập hay đăng xuất toàn bộ thiết bị khác?`
+              : 'Mật khẩu đã được cập nhật. Bạn có muốn đăng xuất các thiết bị khác (nếu có) để đảm bảo an toàn?'}
+          </p>
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={() => setRevokePromptOpen(false)}>
+              Giữ đăng nhập
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                setRevokePromptOpen(false);
+                const services = getFirebaseServices();
+                if (!services) {
+                  showToast('Đã yêu cầu đăng xuất các thiết bị khác.');
+                  return;
+                }
+                void revokeOtherDeviceSessions(services.db, devices)
+                  .then((count) => {
+                    showToast(
+                      count > 0
+                        ? `Đã đăng xuất ${count} thiết bị khác.`
+                        : 'Không còn thiết bị khác nào đang hoạt động.'
+                    );
+                  })
+                  .catch(() => {
+                    showToast('Không thể đăng xuất thiết bị khác lúc này.');
+                  });
+              }}
+            >
+              Đăng xuất thiết bị khác
+            </button>
+          </div>
+        </div>
       </DialogModal>
     </>
   );

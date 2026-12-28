@@ -1,6 +1,16 @@
 import { createContext, useContext } from 'react';
 import type { PageKey, RoleKey } from '@/lib/types';
 
+export interface FirebaseAuthUserInfo {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  providerIds: string[];
+  artistId?: string;
+  publisherId?: string;
+}
+
 export interface AuthContextValue {
   mode: 'intro' | 'console';
   role: RoleKey;
@@ -14,6 +24,12 @@ export interface AuthContextValue {
   accessSelectedRole: RoleKey | undefined;
   canBack: boolean;
   canForward: boolean;
+  authMode: 'demo' | 'firebase';
+  authReady: boolean;
+  firebaseUser: FirebaseAuthUserInfo | null;
+  activeUserId: string;
+  activeArtistId: string;
+  activePublisherId: string;
   setPeriod: (p: 7 | 28 | 90) => void;
   setFilter: (f: string) => void;
   setQuery: (q: string) => void;
@@ -21,6 +37,13 @@ export interface AuthContextValue {
   setDrawerOpen: (open: boolean) => void;
   openAccessModal: (selected?: RoleKey) => void;
   closeAccessModal: () => void;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (email: string, password: string, displayName: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  signInWithFacebook: () => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  signOutUser: () => Promise<void>;
+  enterDemoRole: (nextRole: RoleKey) => void;
   navigate: (nextPage: PageKey, nextRole?: RoleKey, fromHistory?: boolean) => void;
   goIntro: () => void;
   travel: (delta: -1 | 1) => void;

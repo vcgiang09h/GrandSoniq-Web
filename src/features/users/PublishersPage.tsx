@@ -4,13 +4,14 @@ import { Artwork } from '@/components/Artwork';
 import { DataTable } from '@/components/DataTable';
 import { DialogModal, InfoList } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
-import { PageHeader, SectionBlock, StatusTag } from '@/components/StatusTag';
+import { RowMenu } from '@/components/RowMenu';
+import { EmptyState, PageHeader, SectionBlock, StatusTag } from '@/components/StatusTag';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { Company } from '@/lib/types';
 
 export function CompanyModal({ company, onClose }: { company: Company | null; onClose: () => void }) {
   const { role } = useAuth();
-  const { mutate } = useDemoStore();
+  const { saveCompany } = useDemoStore();
   const [name, setName] = useState(company?.name || '');
   const [rep, setRep] = useState(company?.rep || '');
   const [active, setActive] = useState(company?.active ?? true);
@@ -26,16 +27,7 @@ export function CompanyModal({ company, onClose }: { company: Company | null; on
       setError('Hãy nhập đầy đủ nội dung bắt buộc.');
       return;
     }
-    mutate(
-      (prev) => ({
-        ...prev,
-        companies: prev.companies.map((c) => (c.id === company.id ? { ...c, name: tn, rep: tr, active } : c)),
-      }),
-      {
-        toast: 'Đã cập nhật nhà phát hành.',
-        audit: { role, what: 'Cập nhật nhà phát hành', target: tn, note: active ? 'Hoạt động' : 'Tạm đình chỉ' },
-      }
-    );
+    saveCompany(company.id, { name: tn, rep: tr, active }, role);
     onClose();
   };
 
@@ -76,7 +68,8 @@ export function CompanyModal({ company, onClose }: { company: Company | null; on
 }
 
 export function PublishersPage() {
-  const { data } = useDemoStore();
+  const { role } = useAuth();
+  const { data, saveCompany } = useDemoStore();
   const [editing, setEditing] = useState<Company | null>(null);
 
   return (
@@ -95,9 +88,21 @@ export function PublishersPage() {
           c.rep,
           data.tracks.filter((item) => item.publisher === c.id).length,
           <StatusTag key="st" code={c.active ? 'active' : 'locked'} />,
-          <button key="act" type="button" className="btn small" onClick={() => setEditing(c)}>
-            Quản lý
-          </button>,
+          <div key="act" className="row-actions-inline">
+            <button type="button" className="btn small" onClick={() => setEditing(c)}>
+              Quản lý
+            </button>
+            <RowMenu
+              items={[
+                { label: 'Chỉnh thông tin', onClick: () => setEditing(c) },
+                {
+                  label: c.active ? 'Tạm đình chỉ' : 'Kích hoạt lại',
+                  danger: c.active,
+                  onClick: () => saveCompany(c.id, { name: c.name, rep: c.rep, active: !c.active }, role),
+                },
+              ]}
+            />
+          </div>,
         ])}
       />
       <CompanyModal key={editing?.id || 'none'} company={editing} onClose={() => setEditing(null)} />
@@ -106,11 +111,21 @@ export function PublishersPage() {
 }
 
 export function CompanyPage() {
+  const { activePublisherId } = useAuth();
   const { data } = useDemoStore();
   const [editing, setEditing] = useState<Company | null>(null);
-  const c = data.companies[0];
-  const myTracks = data.tracks.filter((t) => t.publisher === 'p0');
+  const c = data.companies.find((x) => x.id === activePublisherId) || data.companies[0];
+  const myTracks = data.tracks.filter((t) => t.publisher === activePublisherId);
   const roster = data.artists.filter((a) => myTracks.some((t) => t.artist === a.id));
+
+  if (!c) {
+    return (
+      <>
+        <PageHeader title="Thông tin đơn vị" />
+        <EmptyState />
+      </>
+    );
+  }
 
   return (
     <>

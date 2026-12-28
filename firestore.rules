@@ -1,0 +1,1135 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Chặn tuyệt đối việc ghi trường camelCase làm lệch định dạng snake_case trên Firestore
+    function bannedCamelCaseKeys() {
+      return [
+        'displayName', 'avatarUrl', 'listeningTier', 'isPremium', 'premiumActivatedAt', 'premiumUntil',
+        'accountStatus', 'isLocked', 'lockReason', 'lockedAt', 'createdAt', 'updatedAt',
+        'emailVerified', 'emailVerifiedAt', 'birthDate', 'adminRoles', 'managedArtistIds',
+        'isPrivateListening', 'currentSongId', 'currentSongTitle', 'currentSongArtist', 'currentSongCover',
+        'listenedTrackCount', 'totalViews', 'topArtists', 'recentSongIds',
+        'favoriteSongIds', 'favoriteArtistIds', 'followingArtistIds', 'followingUserIds',
+        'savedAlbumIds', 'savedPlaylistIds', 'followerCount', 'followingCount',
+        'fcmTokens', 'fcmUpdatedAt', 'notificationSettings',
+        'profileSetupCompleted', 'profileDetailsCompleted', 'recentReactionEmoji',
+        'playCount', 'songIds', 'ownerId', 'ownerUid', 'artistId', 'publisherId',
+        'moderationStatus', 'submittedByUid', 'reviewedBy', 'reviewedAt', 'reviewNote',
+        'roleCode', 'userId', 'grantedBy', 'grantedAt',
+        'imageUrl', 'targetType', 'targetId', 'isActive', 'updatedBy',
+        'hostId', 'memberIds', 'matchPercent', 'blendedSongIds', 'dateKey',
+        'languageCode', 'audioQuality', 'wifiOnlyDownload', 'dataSaver'
+      ];
+    }
+
+    function noCamelCaseOnCreate() {
+      return !request.resource.data.keys().hasAny(bannedCamelCaseKeys());
+    }
+
+    function noCamelCaseOnUpdate() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(bannedCamelCaseKeys());
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userPath(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    function isUserDocActive(u) {
+      return u.get('account_status', 'active') != 'locked' &&
+        u.get('account_status', 'active') != 'suspended' &&
+        u.get('accountStatus', 'active') != 'locked' &&
+        u.get('accountStatus', 'active') != 'suspended' &&
+        u.get('isLocked', false) != true;
+    }
+
+    function isActiveAccount() {
+      return isSignedIn() &&
+        request.auth.token.get('accountStatus', 'active') != 'locked' &&
+        (!hasUserDoc() || isUserDocActive(userDoc()));
+    }
+
+    function isRoleExemptFromPremium() {
+      return hasRoleRaw('admin') || hasRoleRaw('editor') || hasRoleRaw('publisher') || hasRoleRaw('artist');
+    }
+
+    function isArtistRestrictedFromLiveJam() {
+      return (hasRoleRaw('artist') || hasRoleRaw('editor')) && !hasRoleRaw('admin');
+    }
+
+    function isUserDocPremium(u) {
+      let tier = u.get('listening_tier', u.get('listeningTier', 'free'));
+      let isPremFlag = u.get('isPremium', false);
+      let expiry = u.get('premium_until', u.get('premiumUntil', null));
+      return (tier == 'premium' || isPremFlag == true) &&
+        (
+          expiry == null ||
+          (expiry is timestamp && expiry > request.time) ||
+          (expiry is int && expiry > request.time.toMillis())
+        );
+    }
+
+    function hasEffectivePremium() {
+      return isActiveAccount() && (
+        isRoleExemptFromPremium() ||
+        (hasUserDoc() && isUserDocPremium(userDoc()))
+      );
+    }
+
+    // Kiểm tra Role từ collection `user_roles/{uid}__{role}`, Custom Claims hoặc `users/{uid}` (đã khóa chống tự ghi).
+    function userRolePath(uid, role) {
+      return /databases/$(database)/documents/user_roles/$(uid + '__' + role);
+    }
+
+    function userHasRoleField(u, role) {
+      let ar = u.get('admin_roles', []);
+      let arc = u.get('adminRoles', []);
+      let rs = u.get('roles', []);
+      return (ar is list && role in ar) ||
+        (arc is list && role in arc) ||
+        (rs is list && role in rs);
+    }
+
+    function userHasEitherRoleField(u, r1, r2) {
+      let ar = u.get('admin_roles', []);
+      let arc = u.get('adminRoles', []);
+      let rs = u.get('roles', []);
+      return (ar is list && (r1 in ar || r2 in ar)) ||
+        (arc is list && (r1 in arc || r2 in arc)) ||
+        (rs is list && (r1 in rs || r2 in rs));
+    }
+
+    // Helper gọn dùng tham số `u` một lần giúp tránh chạm giới hạn 1000 expression của Firestore Rules.
+    function hasRoleRaw(role) {
+      let rolePath = userRolePath(request.auth.uid, role);
+      let claimRoles = request.auth.token.get('roles', request.auth.token.get('adminRoles', []));
+      return (claimRoles is list && role in claimRoles) ||
+        (exists(rolePath) && get(rolePath).data.get('role_code', get(rolePath).data.get('roleCode', '')) == role) ||
+        (hasUserDoc() && userHasRoleField(userDoc(), role));
+    }
+
+    function isEditorRaw() {
+      let claimRoles = request.auth.token.get('roles', request.auth.token.get('adminRoles', []));
+      let adminPath = userRolePath(request.auth.uid, 'admin');
+      let editorPath = userRolePath(request.auth.uid, 'editor');
+      return (claimRoles is list && ('admin' in claimRoles || 'editor' in claimRoles)) ||
+        (exists(adminPath) && get(adminPath).data.get('role_code', get(adminPath).data.get('roleCode', '')) == 'admin') ||
+        (exists(editorPath) && get(editorPath).data.get('role_code', get(editorPath).data.get('roleCode', '')) == 'editor') ||
+        (hasUserDoc() && userHasEitherRoleField(userDoc(), 'admin', 'editor'));
+    }
+
+    function hasUserRole(role) {
+      return isActiveAccount() && hasRoleRaw(role);
+    }
+
+    function isAdmin() {
+      return isActiveAccount() && hasRoleRaw('admin');
+    }
+
+    function isEditor() {
+      return isActiveAccount() && isEditorRaw();
+    }
+
+    function isPublisherRole() {
+      return isActiveAccount() && hasRoleRaw('publisher');
+    }
+
+    function isArtistRole() {
+      return isActiveAccount() && hasRoleRaw('artist');
+    }
+
+    function artistPath(artistId) {
+      return /databases/$(database)/documents/artists/$(artistId);
+    }
+
+    function artistDocOwnedByCaller(art) {
+      return art.get('owner_uid', '') == request.auth.uid ||
+        art.get('ownerUid', '') == request.auth.uid ||
+        art.get('managed_by_uid', '') == request.auth.uid;
+    }
+
+    function userDocManagesArtist(u, artistId) {
+      let ids = u.get('managed_artist_ids', []);
+      let legacyIds = u.get('managedArtistIds', []);
+      return (ids is list && artistId in ids) ||
+        (legacyIds is list && artistId in legacyIds) ||
+        u.get('artist_id', '') == artistId;
+    }
+
+    // Kiểm tra quyền sở hữu hồ sơ nghệ sĩ (qua `artists.owner_uid` hoặc `users.managed_artist_ids` / `artist_id`).
+    function ownsArtistProfileRaw(artistId) {
+      return artistId is string &&
+        artistId.size() > 0 &&
+        hasRoleRaw('artist') &&
+        exists(artistPath(artistId)) && (
+          artistDocOwnedByCaller(get(artistPath(artistId)).data) ||
+          (hasUserDoc() && userDocManagesArtist(userDoc(), artistId))
+        );
+    }
+
+    function ownsArtistProfile(artistId) {
+      return isActiveAccount() && ownsArtistProfileRaw(artistId);
+    }
+
+    function ownsArtistMediaRaw(data) {
+      let aid = data.get('artist_id', data.get('artistId', ''));
+      let submitter = data.get('submitted_by_uid', data.get('submittedByUid', ''));
+      return (submitter != '' && submitter == request.auth.uid && hasRoleRaw('artist')) ||
+        ownsArtistProfileRaw(aid);
+    }
+
+    function ownsArtistMedia(data) {
+      return isActiveAccount() && ownsArtistMediaRaw(data);
+    }
+
+    // Publisher đại diện (`publishers/{pubId}.representative_uid == uid`) - hỗ trợ đọc kể cả khi tạm đình chỉ.
+    function publisherPath(pubId) {
+      return /databases/$(database)/documents/publishers/$(pubId);
+    }
+
+    function publisherDocMatchesRep(pub) {
+      return pub.get('representative_uid', pub.get('representativeUid', '')) == request.auth.uid;
+    }
+
+    function isPublisherRepRaw(pubId) {
+      return pubId is string &&
+        pubId.size() > 0 &&
+        hasRoleRaw('publisher') &&
+        exists(publisherPath(pubId)) &&
+        publisherDocMatchesRep(get(publisherPath(pubId)).data);
+    }
+
+    function isPublisherRep(pubId) {
+      return isActiveAccount() && isPublisherRepRaw(pubId);
+    }
+
+    function isActivePublisherRepRaw(pubId) {
+      return isPublisherRepRaw(pubId) &&
+        get(publisherPath(pubId)).data.get('status', 'active') == 'active';
+    }
+
+    // Publisher hợp lệ & đang active để gửi/chỉnh sửa/xóa nội dung.
+    function isActivePublisherRep(pubId) {
+      return isActiveAccount() && isActivePublisherRepRaw(pubId);
+    }
+
+    function protectedRoleAndEntityFields() {
+      return [
+        'adminRoles',
+        'admin_roles',
+        'roles',
+        'adminRole',
+        'admin_role',
+        'role',
+        'role_code',
+        'roleCode',
+        'managedArtistIds',
+        'managed_artist_ids',
+        'artist_id',
+        'artistId',
+        'publisher_id',
+        'publisherId',
+        'representedPublisherIds',
+        'represented_publisher_ids',
+        'isAdmin',
+        'is_admin',
+        'isEditor',
+        'is_editor',
+        'isPublisher',
+        'is_publisher',
+        'isArtist',
+        'is_artist'
+      ];
+    }
+
+    function protectedUserFields() {
+      return [
+        'uid',
+        'created_at',
+        'createdAt',
+        'email_verified',
+        'emailVerified',
+        'email_verified_at',
+        'emailVerifiedAt',
+        'listening_tier',
+        'listeningTier',
+        'isPremium',
+        'premium_activated_at',
+        'premium_until',
+        'premiumUntil',
+        'account_status',
+        'accountStatus',
+        'isLocked',
+        'disabled',
+        'lock_reason',
+        'lockReason',
+        'locked_at',
+        'lockedAt'
+      ].concat(protectedRoleAndEntityFields());
+    }
+
+    // 1. Tài khoản người dùng (`users/{uid}`) - Bắt buộc free, active, chưa nâng quyền khi tự khởi tạo & chuẩn snake_case
+    match /users/{uid} {
+      allow read: if isSignedIn();
+
+      allow create: if noCamelCaseOnCreate() && isSignedIn() && (
+        isAdmin() ||
+        (
+          request.auth.uid == uid &&
+          request.resource.data.get('uid', uid) == uid &&
+          request.resource.data.get('listening_tier', 'free') == 'free' &&
+          request.resource.data.get('listeningTier', 'free') == 'free' &&
+          request.resource.data.get('isPremium', false) == false &&
+          request.resource.data.get('account_status', 'active') == 'active' &&
+          request.resource.data.get('accountStatus', 'active') == 'active' &&
+          request.resource.data.get('isLocked', false) == false &&
+          request.resource.data.get('email_verified', false) == false &&
+          request.resource.data.get('emailVerified', false) == false &&
+          !request.resource.data.keys().hasAny(protectedRoleAndEntityFields())
+        )
+      );
+
+      allow update: if isActiveAccount() && (
+        (
+          noCamelCaseOnUpdate() &&
+          request.auth.uid == uid &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedUserFields())
+        ) ||
+        (
+          noCamelCaseOnUpdate() &&
+          isAdmin() && (
+            request.resource.data.get('account_status', 'active') != 'locked' ||
+            (request.resource.data.get('lock_reason', '') is string &&
+             request.resource.data.get('lock_reason', '').trim().size() > 0)
+          )
+        ) ||
+        (
+          request.auth.uid != uid &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followerCount']) &&
+          (request.resource.data.get('followerCount', 0) - resource.data.get('followerCount', 0)) in [-1, 1]
+        )
+      );
+
+      allow delete: if false;
+
+      // Danh sách đang theo dõi của `uid`
+      match /following/{targetUid} {
+        allow read: if isSignedIn();
+        allow create: if isActiveAccount() && request.auth.uid == uid && targetUid != uid;
+        allow delete: if isActiveAccount() && (request.auth.uid == uid || isAdmin());
+      }
+
+      // Danh sách người theo dõi `uid` (chính người theo dõi tự ghi/xóa)
+      match /followers/{followerUid} {
+        allow read: if isSignedIn();
+        allow create: if isActiveAccount() && request.auth.uid == followerUid && uid != followerUid;
+        allow delete: if isActiveAccount() && (request.auth.uid == followerUid || request.auth.uid == uid || isAdmin());
+      }
+
+      match /weeklyDna/{weekKey} {
+        allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+        allow create, update, delete: if isActiveAccount() && (request.auth.uid == uid || isAdmin());
+      }
+    }
+
+    // 2. Phân quyền RBAC (`user_roles/{uid}__{role_code}`) - Chỉ Admin được cấp/thu hồi
+    match /user_roles/{roleDocId} {
+      allow read: if isSignedIn() && (
+        roleDocId.matches('^' + request.auth.uid + '__.*') ||
+        (resource != null && resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid) ||
+        isAdmin()
+      );
+      allow create: if noCamelCaseOnCreate() && isAdmin() &&
+        request.resource.data.get('role_code', '') in ['publisher', 'editor', 'admin', 'artist'];
+      allow update: if noCamelCaseOnUpdate() && isAdmin() &&
+        request.resource.data.get('role_code', '') in ['publisher', 'editor', 'admin', 'artist'];
+      allow delete: if isAdmin();
+    }
+
+    // 3. Cài đặt người dùng (`user_settings/{uid}`) & Thiết bị (`user_devices/{deviceId}`)
+    match /user_settings/{uid} {
+      allow read: if isActiveAccount() &&
+        (request.auth.uid == uid || isAdmin());
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        (request.auth.uid == uid || isAdmin()) &&
+        request.resource.data.get('user_id', uid) == uid &&
+        request.resource.data.get('language_code', 'vi') in ['vi', 'en'];
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() &&
+        (request.auth.uid == uid || isAdmin()) &&
+        request.resource.data.get('user_id', uid) == uid &&
+        request.resource.data.get('language_code', 'vi') in ['vi', 'en'];
+      allow delete: if isAdmin();
+    }
+
+    // Only the four visibility flags may be read by visitors, never the full settings.
+    match /profile_visibility/{uid} {
+      function flags(settings) {
+        return {
+          'show_playlists': settings.get('show_playlists', true) == true,
+          'show_recent_artists': settings.get('show_recent_artists', true) == true,
+          'show_recent_songs': settings.get('show_recent_songs', true) == true,
+          'show_follow_lists': settings.get('show_follow_lists', true) == true
+        };
+      }
+      function currentFlags() {
+        let path = /databases/$(database)/documents/user_settings/$(uid);
+        return exists(path) ? flags(get(path).data) : flags({});
+      }
+      // Older clients may only update user_settings. Never expose a stale projection.
+      allow get: if isActiveAccount() && (request.auth.uid == uid ||
+        (resource == null ? currentFlags() == flags({}) : resource.data == currentFlags()));
+      allow create, update: if isActiveAccount() && request.auth.uid == uid &&
+        request.resource.data == flags(getAfter(/databases/$(database)/documents/user_settings/$(uid)).data);
+    }
+
+    match /user_devices/{deviceId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
+    }
+
+    // 3b. Lịch sử thông báo cá nhân (`user_notifications/{uid}__{dedup_key}`)
+    match /user_notifications/{notificationId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         notificationId.matches('^' + request.auth.uid + '__.*'));
+
+      allow create: if isActiveAccount() &&
+        noCamelCaseOnCreate() &&
+        request.resource.data.get('user_id', '') is string &&
+        request.resource.data.get('user_id', '').size() > 0 &&
+        notificationId.matches('^' + request.resource.data.get('user_id', '') + '__.*') &&
+        request.resource.data.get('type', 'system') in [
+          'account', 'security', 'new_song', 'new_album', 'premium', 'social', 'system'
+        ] &&
+        request.resource.data.get('is_read', false) == false && (
+          request.resource.data.get('user_id', '') == request.auth.uid ||
+          isEditor() ||
+          (
+            request.resource.data.get('actor_uid', '') == request.auth.uid &&
+            request.resource.data.get('type', '') in ['social', 'account']
+          )
+        );
+
+      allow update: if isActiveAccount() &&
+        noCamelCaseOnUpdate() && (
+          (
+            resource.data.get('user_id', '') == request.auth.uid &&
+            request.resource.data.get('user_id', '') == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read', 'read_at']) &&
+            request.resource.data.get('is_read', false) is bool
+          ) || (
+            resource.data.get('user_id', '') != request.auth.uid &&
+            request.resource.data.get('user_id', '') == resource.data.get('user_id', '') &&
+            request.resource.data.get('type', 'system') in [
+              'account', 'security', 'new_song', 'new_album', 'premium', 'social', 'system'
+            ] &&
+            request.resource.data.get('is_read', false) == false && (
+              isEditor() ||
+              (
+                resource.data.get('actor_uid', '') == request.auth.uid &&
+                request.resource.data.get('actor_uid', '') == request.auth.uid &&
+                request.resource.data.get('type', '') in ['social', 'account']
+              )
+            )
+          )
+        );
+
+      allow delete: if isActiveAccount() &&
+        resource.data.get('user_id', '') == request.auth.uid;
+    }
+
+    // 4. OTP xác minh email (`email_verifications`, `email_verification_limits`) - Chỉ server
+    match /email_verifications/{docId} {
+      allow read, write: if false;
+    }
+
+    match /email_verification_limits/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
+    }
+
+    // 5. Đơn vị phát hành (`publishers/{publisherId}`)
+    match /publishers/{publisherId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() ||
+        (isActivePublisherRep(publisherId) &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'logo_url']));
+    }
+
+    // 6. Chính sách gói dịch vụ (`tier_policies`: `free`, `premium`) & Hạn mức ngày (`user_daily_usage`)
+    match /tier_policies/{tierCode} {
+      allow read: if true;
+      allow create: if noCamelCaseOnCreate() && isAdmin();
+      allow update: if noCamelCaseOnUpdate() && isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /user_daily_usage/{usageDocId} {
+      function freeSkipLimit() {
+        return exists(/databases/$(database)/documents/tier_policies/free)
+          ? get(/databases/$(database)/documents/tier_policies/free).data.get('daily_skip_limit', 6)
+          : 6;
+      }
+
+      function freeAiLimit() {
+        return exists(/databases/$(database)/documents/tier_policies/free)
+          ? get(/databases/$(database)/documents/tier_policies/free).data.get('daily_ai_playlist_limit', 2)
+          : 2;
+      }
+
+      function premAiLimit() {
+        return exists(/databases/$(database)/documents/tier_policies/premium)
+          ? get(/databases/$(database)/documents/tier_policies/premium).data.get('daily_ai_playlist_limit', 50)
+          : 50;
+      }
+
+      function callerSkipLimit() {
+        return hasEffectivePremium() ? 999999 : freeSkipLimit();
+      }
+
+      function callerAiLimit() {
+        return hasEffectivePremium() ? premAiLimit() : freeAiLimit();
+      }
+
+      allow read: if isSignedIn() && (
+        usageDocId.matches('^' + request.auth.uid + '__.*') ||
+        (resource != null && resource.data.get('user_id', '') == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow create: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        usageDocId.matches('^' + request.auth.uid + '__.*') &&
+        request.resource.data.get('skips_used', 0) >= 0 &&
+        request.resource.data.get('skips_used', 0) <= 1 &&
+        request.resource.data.get('ai_playlists_used', 0) >= 0 &&
+        request.resource.data.get('ai_playlists_used', 0) <= 1 &&
+        request.resource.data.get('skips_used', 0) <= callerSkipLimit() &&
+        request.resource.data.get('ai_playlists_used', 0) <= callerAiLimit();
+
+      allow update: if isActiveAccount() &&
+        resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('skips_used', 0) >= resource.data.get('skips_used', 0) &&
+        request.resource.data.get('ai_playlists_used', 0) >= resource.data.get('ai_playlists_used', 0) &&
+        (request.resource.data.get('skips_used', 0) - resource.data.get('skips_used', 0)) <= 1 &&
+        (request.resource.data.get('ai_playlists_used', 0) - resource.data.get('ai_playlists_used', 0)) <= 1 &&
+        request.resource.data.get('skips_used', 0) <= callerSkipLimit() &&
+        request.resource.data.get('ai_playlists_used', 0) <= callerAiLimit();
+
+      allow delete: if false;
+    }
+
+    // 7. Danh mục âm nhạc & Kiểm duyệt (`genres`, `artists`, `albums`, `songs`, `song_artists`, `song_audio_tiers`)
+    match /genres/{genreId} {
+      allow read: if true;
+      allow write: if noCamelCaseOnCreate() && isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /artists/{artistId} {
+      allow read: if true;
+      allow create: if noCamelCaseOnCreate() && (
+        isEditor() ||
+        (
+          isActiveAccount() &&
+          (hasRoleRaw('publisher') || hasRoleRaw('artist')) &&
+          request.resource.data.get('is_verified', false) == false &&
+          request.resource.data.get('follower_count', 0) == 0 &&
+          request.resource.data.get('avatar_url', null) == null &&
+          request.resource.data.get('cover_url', null) == null && (
+            (hasRoleRaw('publisher') &&
+              request.resource.data.get('owner_uid', '') in [request.auth.uid, '']) ||
+            (hasRoleRaw('artist') &&
+              request.resource.data.get('owner_uid', '') in [request.auth.uid, ''])
+          )
+        )
+      );
+      allow delete: if isAdmin();
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        hasRoleRaw('admin') ||
+        (hasRoleRaw('editor') &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'ownerUid', 'managed_by_uid'])
+        ) ||
+        (hasRoleRaw('publisher') &&
+          resource.data.get('owner_uid', '') == request.auth.uid &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_uid', 'ownerUid', 'managed_by_uid'])
+        ) ||
+        (ownsArtistProfileRaw(artistId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'name_lowercase', 'bio', 'avatar_url', 'avatarUrl', 'cover_url', 'coverUrl', 'updated_at', 'updatedAt'
+          ])
+        ) ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['follower_count', 'followerCount'])
+      );
+    }
+
+    function hasValidReviewNoteIfRejected() {
+      return !(request.resource.data.get('moderation_status', '') in ['rejected', 'removed']) ||
+        (request.resource.data.get('review_note', '') is string &&
+         request.resource.data.get('review_note', '').trim().size() > 0);
+    }
+
+    match /albums/{albumId} {
+      allow get: if resource == null ||
+        resource.data.moderation_status == 'approved' ||
+        resource.data.get('moderation_status', 'approved') == 'approved' ||
+        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
+        (isActiveAccount() && (
+          isEditorRaw() ||
+          isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
+          ownsArtistMediaRaw(resource.data)
+        ));
+      allow list: if resource.data.moderation_status == 'approved' ||
+        resource.data.get('moderation_status', 'approved') == 'approved' ||
+        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
+        (isActiveAccount() && (
+          isEditorRaw() ||
+          isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
+          ownsArtistMediaRaw(resource.data)
+        ));
+
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() && (
+        isEditorRaw() ||
+        (isActivePublisherRepRaw(request.resource.data.get('publisher_id', request.resource.data.get('publisherId', ''))) &&
+         request.resource.data.get('submitted_by_uid', request.resource.data.get('submittedByUid', '')) == request.auth.uid &&
+         request.resource.data.get('moderation_status', 'pending') in ['draft', 'pending']) ||
+        (ownsArtistProfileRaw(request.resource.data.get('artist_id', request.resource.data.get('artistId', ''))) &&
+         request.resource.data.get('submitted_by_uid', request.resource.data.get('submittedByUid', '')) == request.auth.uid &&
+         request.resource.data.get('moderation_status', 'pending') in ['draft', 'pending'])
+      );
+
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        (hasRoleRaw('admin') && hasValidReviewNoteIfRejected()) ||
+        (hasRoleRaw('editor') &&
+          hasValidReviewNoteIfRejected() &&
+          resource.data.get('submitted_by_uid', resource.data.get('submittedByUid', '')) != request.auth.uid &&
+          !isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
+          !ownsArtistMediaRaw(resource.data)
+        ) ||
+        (isActivePublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+           'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note'
+         ])
+        ) ||
+        (ownsArtistMediaRaw(resource.data) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+           'artist_id', 'artistId', 'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note'
+         ])
+        )
+      );
+
+      allow delete: if isActiveAccount() && (
+        isEditorRaw() ||
+        isActivePublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
+        ownsArtistMediaRaw(resource.data)
+      );
+    }
+
+    // Public chart documents only. Internal samples remain private.
+    match /weekly_charts/{scope} {
+      allow get: if scope == 'global' || scope.matches('genre_.+');
+      allow list: if isEditor();
+      allow write: if false;
+
+      match /internal/{docId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /songs/{songId} {
+      allow get: if resource == null ||
+        resource.data.moderation_status == 'approved' ||
+        resource.data.get('moderation_status', 'approved') == 'approved' ||
+        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
+        (isActiveAccount() && (
+          isEditorRaw() ||
+          isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
+          ownsArtistMediaRaw(resource.data)
+        ));
+      allow list: if resource.data.moderation_status == 'approved' ||
+        resource.data.get('moderation_status', 'approved') == 'approved' ||
+        (isSignedIn() && resource.data.submitted_by_uid == request.auth.uid) ||
+        (isActiveAccount() && (
+          isEditorRaw() ||
+          isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
+          ownsArtistMediaRaw(resource.data)
+        ));
+
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        (!('release_at' in request.resource.data) || isEditorRaw()) && (
+        isEditorRaw() ||
+        (isActivePublisherRepRaw(request.resource.data.get('publisher_id', request.resource.data.get('publisherId', ''))) &&
+         request.resource.data.get('submitted_by_uid', request.resource.data.get('submittedByUid', '')) == request.auth.uid &&
+         request.resource.data.get('moderation_status', 'pending') in ['draft', 'pending']) ||
+        (ownsArtistProfileRaw(request.resource.data.get('artist_id', request.resource.data.get('artistId', ''))) &&
+         request.resource.data.get('submitted_by_uid', request.resource.data.get('submittedByUid', '')) == request.auth.uid &&
+         request.resource.data.get('moderation_status', 'pending') in ['draft', 'pending'])
+      );
+
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        (resource.data.get('moderation_status', 'approved') == 'approved' &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['play_count']) &&
+         request.resource.data.play_count == resource.data.get('play_count', 0) + 1
+        ) ||
+        (hasRoleRaw('admin') && hasValidReviewNoteIfRejected()) ||
+        (hasRoleRaw('editor') &&
+          hasValidReviewNoteIfRejected() &&
+          resource.data.get('submitted_by_uid', resource.data.get('submittedByUid', '')) != request.auth.uid &&
+          !isPublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
+          !ownsArtistMediaRaw(resource.data)
+        ) ||
+        (isActivePublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+           'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount', 'release_at'
+         ])
+        ) ||
+        (ownsArtistMediaRaw(resource.data) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+           'artist_id', 'artistId', 'publisher_id', 'publisherId', 'moderation_status', 'submitted_by_uid', 'submittedByUid', 'reviewed_by', 'reviewed_at', 'review_note', 'play_count', 'playCount', 'release_at'
+         ])
+        )
+      );
+
+      allow delete: if isActiveAccount() && (
+        isEditorRaw() ||
+        isActivePublisherRepRaw(resource.data.get('publisher_id', resource.data.get('publisherId', ''))) ||
+        ownsArtistMediaRaw(resource.data)
+      );
+    }
+
+    match /song_artists/{linkId} {
+      allow read: if true;
+      allow write: if isActiveAccount() && (isEditorRaw() || hasRoleRaw('publisher') || hasRoleRaw('artist'));
+    }
+
+    match /song_audio_tiers/{songId} {
+      allow read: if true;
+      allow write: if isActiveAccount() && (isEditorRaw() || hasRoleRaw('publisher') || hasRoleRaw('artist'));
+    }
+
+    // 8. Playlist & Thư viện cá nhân (Nhóm C)
+    function ownsList(p) {
+      return isSignedIn() && p.get('owner_id', p.get('ownerId', '')) == request.auth.uid;
+    }
+
+    function listRole(pid, p) {
+      let uid = request.auth.uid;
+      let path = /databases/$(database)/documents/playlist_members/$(pid + '__' + uid);
+      let link = get(path);
+      let legacy = p.get('member_roles', p.get('memberRoles', {}));
+      let users = p.get('members', {});
+      let ids = p.get('collaborator_ids', p.get('collaboratorIds', []));
+      // After migration a removed member must never regain access through old embedded fields.
+      return link != null && link.data.get('user_id', '') == uid && link.data.get('playlist_id', '') == pid
+        ? link.data.get('member_role', '')
+        : p.get('access_version', 0) > 0 ? ''
+        : legacy is map && uid in legacy ? legacy[uid]
+        : users is map && uid in users ? users[uid]
+        : ids is list && uid in ids ? 'editor' : '';
+    }
+
+    function mutualPlaylistFriend(owner) {
+      let viewer = request.auth.uid;
+      return owner is string && owner != '' && !owner.matches('.*~.*') && !viewer.matches('.*~.*') &&
+        exists(/databases/$(database)/documents/user_following_users/$(owner + '~' + viewer)) &&
+        exists(/databases/$(database)/documents/user_following_users/$(viewer + '~' + owner));
+    }
+
+    function mayReadList(pid, p) {
+      return p.get('is_public', p.get('isPublic', true)) == true || ownsList(p) ||
+        (isSignedIn() && (p.get('friends_only', false) == true
+          ? mutualPlaylistFriend(p.get('owner_id', ''))
+          : listRole(pid, p) in ['listener', 'viewer', 'editor', 'EDITOR'])) ||
+        isEditor();
+    }
+
+    function mayEditTracks(pid, p) {
+      return ownsList(p) || (p.get('friends_only', false) != true && listRole(pid, p) in ['editor', 'EDITOR']) || isEditorRaw();
+    }
+
+    match /playlists/{playlistId} {
+      allow read: if mayReadList(playlistId, resource.data);
+
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        request.resource.data.get('owner_id', '') == request.auth.uid &&
+        (request.resource.data.get('category', 'user') == 'user' || isEditor());
+
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        (ownsList(resource.data) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['owner_id', 'ownerId', 'created_at', 'createdAt'])) ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'song_ids', 'version', 'updated_at', 'last_edited_by'
+        ]) && resource.data.get('friends_only', false) != true && listRole(playlistId, resource.data) in ['editor', 'EDITOR']) ||
+        isAdmin() ||
+        (isEditor() && (
+          resource.data.get('category', 'user') != 'user' ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'moderation_status', 'is_public', 'isPublic', 'review_note', 'reviewed_by', 'reviewed_at'
+          ])
+        ))
+      );
+
+      allow delete: if isActiveAccount() && (
+        ownsList(resource.data) ||
+        isAdmin() ||
+        (resource.data.get('category', 'user') != 'user' && isEditor())
+      );
+    }
+
+    function listPath(pid) {
+      return /databases/$(database)/documents/playlists/$(pid);
+    }
+
+    match /playlist_songs/{docId} {
+      function canWriteTrack(d) {
+        return isActiveAccount() && mayEditTracks(d.playlist_id, getAfter(listPath(d.playlist_id)).data);
+      }
+      allow read: if mayReadList(resource.data.playlist_id, get(listPath(resource.data.playlist_id)).data);
+      allow create: if canWriteTrack(request.resource.data) &&
+        docId == request.resource.data.playlist_id + '__' + request.resource.data.song_id;
+      allow update: if canWriteTrack(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['playlist_id', 'song_id']);
+      allow delete: if isActiveAccount() &&
+        mayEditTracks(resource.data.playlist_id, get(listPath(resource.data.playlist_id)).data);
+    }
+
+    match /playlist_members/{docId} {
+      function managesList(pid) {
+        return ownsList(getAfter(listPath(pid)).data) || isEditorRaw();
+      }
+      function validGrant(d) {
+        let pid = d.playlist_id;
+        return d.user_id is string && d.user_id != '' && docId == pid + '__' + d.user_id &&
+          managesList(pid) && (d.member_role in ['listener', 'editor'] ||
+            (d.member_role == 'owner' && getAfter(listPath(pid)).data.owner_id == d.user_id));
+      }
+      allow read: if isSignedIn() && (
+        resource.data.user_id == request.auth.uid ||
+        ownsList(get(listPath(resource.data.playlist_id)).data) || isEditor()
+      );
+      allow create: if isActiveAccount() && validGrant(request.resource.data);
+      allow update: if isActiveAccount() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['playlist_id', 'user_id']) &&
+        validGrant(request.resource.data);
+      allow delete: if isActiveAccount() && (
+        resource.data.user_id == request.auth.uid ||
+        ownsList(get(listPath(resource.data.playlist_id)).data) || isEditorRaw()
+      );
+    }
+
+    match /user_favorite_songs/{docId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
+      allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+    }
+
+    match /user_recent_plays/{docId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
+      allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+    }
+
+    match /user_following_artists/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveAccount() && hasUserDoc() &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('artist_id', '') is string &&
+        request.resource.data.get('artist_id', '') != '' &&
+        exists(/databases/$(database)/documents/artists/$(request.resource.data.artist_id));
+      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+    }
+
+    match /user_following_publishers/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveAccount() && hasUserDoc() &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('publisher_id', '') is string &&
+        request.resource.data.get('publisher_id', '') != '' &&
+        exists(/databases/$(database)/documents/publishers/$(request.resource.data.publisher_id));
+      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+    }
+
+    match /user_following_users/{docId} {
+      allow read: if isSignedIn();
+
+      allow create: if isActiveAccount() && hasUserDoc() &&
+        request.resource.data.keys().hasOnly(['follower_uid', 'target_uid', 'created_at']) &&
+        request.resource.data.follower_uid == request.auth.uid &&
+        request.resource.data.target_uid is string &&
+        request.resource.data.target_uid != '' &&
+        request.resource.data.target_uid != request.resource.data.follower_uid &&
+        !request.auth.uid.matches('.*~.*') &&
+        !request.resource.data.target_uid.matches('.*~.*') &&
+        docId == request.auth.uid + '~' + request.resource.data.target_uid &&
+        request.resource.data.created_at == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.resource.data.target_uid));
+
+      allow delete: if isActiveAccount() && (
+        resource.data.get('follower_uid', '') == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    // Cảm xúc một chạm giữa bạn bè (`user_reactions/{fromUid}~{toUid}`)
+    match /user_reactions/{reactionId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        resource.data.get('from_uid', resource.data.get('fromUid', '')) == request.auth.uid ||
+        resource.data.get('to_uid', resource.data.get('toUid', '')) == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isActiveAccount() &&
+        request.resource.data.get('from_uid', request.resource.data.get('fromUid', '')) == request.auth.uid;
+      allow delete: if isActiveAccount() && (
+        resource.data.get('from_uid', resource.data.get('fromUid', '')) == request.auth.uid ||
+        resource.data.get('to_uid', resource.data.get('toUid', '')) == request.auth.uid ||
+        isAdmin()
+      );
+    }
+
+    match /user_saved_albums/{docId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
+      allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+    }
+
+    match /user_saved_playlists/{docId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid ||
+         docId.matches('^' + request.auth.uid + '__.*') ||
+         isAdmin());
+      allow create, update: if isActiveAccount() && request.resource.data.get('user_id', '') == request.auth.uid;
+      allow delete: if isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid;
+    }
+
+    // 9. Blend & Live Jam (Nhóm D: `blends`, `listening_rooms`, `room_members`, `room_queue`)
+    match /blends/{pairId} {
+      function blendHasUser(data) {
+        return request.auth.uid in data.get('member_ids', []) ||
+          request.auth.uid in data.get('memberIds', []);
+      }
+
+      allow read: if isSignedIn() && (
+        (resource != null && blendHasUser(resource.data)) ||
+        pairId.matches('^' + request.auth.uid + '_.*') ||
+        pairId.matches('.*_' + request.auth.uid + '$') ||
+        isAdmin()
+      );
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() && !isArtistRestrictedFromLiveJam() && blendHasUser(request.resource.data);
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && !isArtistRestrictedFromLiveJam() &&
+        blendHasUser(resource.data) &&
+        blendHasUser(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /listening_rooms/{roomId} {
+      function me() { return request.auth.uid; }
+      function isMember() { return me() in resource.data.get('member_ids', []); }
+      function isHost() { return resource.data.get('host_id', '') == me(); }
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function removed() {
+        return resource.data.get('member_ids', []).removeAll(request.resource.data.get('member_ids', []));
+      }
+      function added() {
+        return request.resource.data.get('member_ids', []).removeAll(resource.data.get('member_ids', []));
+      }
+      // Chỉ được ghi last_seen của chính mình
+      function ownSeenOnly() {
+        return request.resource.data.get('last_seen', {})
+          .diff(resource.data.get('last_seen', {})).affectedKeys().hasOnly([me()]);
+      }
+      // 80 giây, thấp hơn mốc 90 giây của app để tránh bị từ chối do lệch giờ
+      function isStale(uid) {
+        return resource.data.get('last_seen', {}).get(uid, request.time)
+          < request.time - duration.value(80, 's');
+      }
+      function ownReaction() {
+        return !changed().hasAny(['last_reaction_from']) ||
+          request.resource.data.last_reaction_from == me();
+      }
+
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn() && noCamelCaseOnCreate() &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() <= 160 &&
+        request.resource.data.title.matches('(?s).*[^\\s\\p{Z}].*') &&
+        request.resource.data.is_playing == false &&
+        request.resource.data.host_id == request.auth.uid &&
+        request.resource.data.member_ids == [request.auth.uid] &&
+        request.resource.data.max_members == 6 &&
+        !isArtistRestrictedFromLiveJam() &&
+        isActiveAccount() &&
+        ((hasUserDoc() && isUserDocPremium(userDoc())) || hasRoleRaw('admin'));
+
+      allow update: if noCamelCaseOnUpdate() && isActiveAccount() && (
+        isAdmin() ||
+        // Vào phòng
+        (!isArtistRestrictedFromLiveJam() && !isMember() &&
+          changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) && ownSeenOnly() &&
+          added() == [me()] && removed().size() == 0 &&
+          request.resource.data.member_ids.size() <= resource.data.get('max_members', 6)) ||
+        // Chủ phòng: phát nhạc, hàng chờ, quyền
+        (isHost() && ownSeenOnly() && ownReaction() &&
+          !changed().hasAny(['host_id', 'member_ids', 'max_members'])) ||
+        // Chủ phòng mời một người ra
+        (isHost() && ownSeenOnly() &&
+          changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) &&
+          added().size() == 0 && removed().size() == 1 && removed()[0] != me()) ||
+        // Thành viên: tín hiệu kết nối, reaction, hàng chờ
+        (isMember() && ownSeenOnly() && ownReaction() &&
+          changed().hasOnly(['last_seen', 'active_at_ms', 'queue', 'reaction_counts',
+            'last_reaction_emoji', 'last_reaction_from', 'reaction_at_ms'])) ||
+        // Thành viên được phép bỏ qua bài
+        (isMember() && resource.data.get('allow_skip', false) == true &&
+          changed().hasOnly(['queue', 'track_id', 'track_title', 'track_artist', 'is_playing',
+            'position_ms', 'updated_at_ms', 'updated_at_server', 'play_requested']) &&
+          request.resource.data.is_playing == false &&
+          request.resource.data.play_requested == true) ||
+        // Chủ phòng chủ động chuyển quyền và tạm dừng
+        (isHost() && added().size() == 0 && removed() == [me()] &&
+          changed().hasOnly(['member_ids', 'host_id', 'is_playing', 'play_requested']) &&
+          request.resource.data.host_id in request.resource.data.member_ids &&
+          request.resource.data.is_playing == false && request.resource.data.play_requested == false) ||
+        // Thành viên tự rời hoặc dọn một thành viên mất kết nối
+        (isMember() && ownSeenOnly() &&
+          changed().hasOnly(['member_ids', 'host_id', 'last_seen', 'active_at_ms']) &&
+          added().size() == 0 && removed().size() == 1 &&
+          (removed()[0] == me() || isStale(removed()[0])) &&
+          removed()[0] != resource.data.host_id &&
+          request.resource.data.host_id in request.resource.data.member_ids &&
+          request.resource.data.host_id == resource.data.host_id)
+      );
+
+      allow delete: if isActiveAccount() && (
+        isHost() ||
+        (isMember() && resource.data.get('member_ids', []).size() <= 1) ||
+        isAdmin()
+      );
+    }
+
+    match /room_members/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActiveAccount() && !isArtistRestrictedFromLiveJam() &&
+        request.resource.data.get('user_id', request.resource.data.get('userId', '')) == request.auth.uid;
+      allow delete: if isActiveAccount() &&
+        (resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid || isAdmin());
+    }
+
+    match /room_queue/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isActiveAccount() && !isArtistRestrictedFromLiveJam();
+    }
+
+    // 10. Thanh toán & Thuê bao (`payment_orders`, `subscriptions`) - Chỉ server ghi
+    match /payment_orders/{orderId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /subscriptions/{subId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', resource.data.get('userId', '')) == request.auth.uid || isAdmin());
+      allow update: if noCamelCaseOnUpdate() && isAdmin() && (
+        request.resource.data.get('status', '') != 'cancelled' ||
+        (
+          request.resource.data.get('cancellation_reason', '') is string &&
+          request.resource.data.get('cancellation_reason', '').trim().size() > 0 &&
+          request.resource.data.get('cancelled_at', null) != null
+        )
+      );
+      allow create, delete: if false;
+    }
+
+    // 11. Góp ý, báo lỗi & Xuất dữ liệu (`feedback_reports`, `data_export_logs`)
+    match /feedback_reports/{reportId} {
+      allow read: if isEditor() ||
+        (isSignedIn() && resource.data.get('user_id', '') == request.auth.uid) ||
+        (isActiveAccount() && isPublisherRepRaw(resource.data.get('publisher_id', '')));
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid &&
+        request.resource.data.get('status', 'open') == 'open' && (
+          request.resource.data.get('feedback_type', '') != 'song_issue' ||
+          (request.resource.data.get('related_song_id', '') is string &&
+           request.resource.data.get('related_song_id', '').trim().size() > 0)
+        );
+      allow update: if noCamelCaseOnUpdate() && (
+        (isEditor() &&
+          request.resource.data.get('status', 'open') in ['open', 'in_progress', 'in_review', 'resolved', 'closed', 'dismissed']) ||
+        (isActiveAccount() &&
+          isPublisherRepRaw(resource.data.get('publisher_id', '')) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'resolution_note', 'admin_reply', 'handled_by', 'updated_at'
+          ]) &&
+          request.resource.data.get('status', 'open') in ['in_progress', 'in_review', 'resolved'])
+      );
+      allow delete: if isEditor();
+    }
+
+    match /data_export_logs/{logId} {
+      allow read: if isSignedIn() &&
+        (resource.data.get('user_id', '') == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    // 12. Banner trang chủ (`home_banners`), Bình luận (`comments`) & Nhật ký quản trị bất biến (`audit_logs`)
+    match /home_banners/{bannerId} {
+      allow read: if resource == null ||
+        resource.data.get('is_active', resource.data.get('isActive', true)) == true ||
+        isEditor();
+      allow create: if noCamelCaseOnCreate() && isEditor();
+      allow update: if noCamelCaseOnUpdate() && isEditor();
+      allow delete: if isEditor();
+    }
+
+    match /comments/{commentId} {
+      allow read: if resource == null ||
+        resource.data.get('moderation_status', 'approved') == 'approved' ||
+        isEditor() ||
+        (isSignedIn() && resource.data.get('user_id', '') == request.auth.uid);
+      allow create: if isActiveAccount() &&
+        request.resource.data.get('user_id', '') == request.auth.uid;
+      allow update, delete: if isEditor() ||
+        (isActiveAccount() && resource.data.get('user_id', '') == request.auth.uid);
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if noCamelCaseOnCreate() && isActiveAccount() &&
+        (isEditorRaw() || hasRoleRaw('artist') || hasRoleRaw('publisher')) &&
+        request.resource.data.get('actor_uid', '') == request.auth.uid &&
+        request.resource.data.get('action', '') is string &&
+        request.resource.data.get('action', '') != '';
+      allow update, delete: if false;
+    }
+  }
+}

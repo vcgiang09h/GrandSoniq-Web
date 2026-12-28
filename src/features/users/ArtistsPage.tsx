@@ -5,7 +5,9 @@ import { Artwork, InitialAvatar, PlayArt } from '@/components/Artwork';
 import { DataTable, SearchField } from '@/components/DataTable';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
+import { RowMenu } from '@/components/RowMenu';
 import { EmptyState, PageHeader, SectionBlock, StatusTag } from '@/components/StatusTag';
+import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { formatDate, matchText, uid } from '@/lib/format';
 import type { Artist } from '@/lib/types';
@@ -13,7 +15,7 @@ import { MediaHero } from '@/features/overview/StudioBlocks';
 
 export function ArtistModal({ artist, onClose }: { artist: Artist | null; onClose: () => void }) {
   const { role } = useAuth();
-  const { mutate, saveFiles } = useDemoStore();
+  const { saveArtistProfile, saveFiles } = useDemoStore();
   const [name, setName] = useState(artist?.name || '');
   const [bio, setBio] = useState(artist?.bio || '');
   const [verified, setVerified] = useState(artist?.verified ?? false);
@@ -46,18 +48,13 @@ export function ArtistModal({ artist, onClose }: { artist: Artist | null; onClos
         const bitmap = await createImageBitmap(coverFile);
         bitmap.close();
         nextCover = uid();
-        await saveFiles([[nextCover, coverFile]]);
+        const remoteUrls = await saveFiles([[nextCover, coverFile]]);
+        nextCover = remoteUrls.get(nextCover) ?? nextCover;
       }
-      mutate(
-        (prev) => ({
-          ...prev,
-          artists: prev.artists.map((a) =>
-            a.id === artist.id
-              ? { ...a, name: tn, bio: bio.trim(), verified: canModerateRole(role) ? verified : a.verified, cover: nextCover }
-              : a
-          ),
-        }),
-        { toast: 'Đã lưu hồ sơ nghệ sĩ.', audit: { role, what: 'Cập nhật hồ sơ nghệ sĩ', target: tn } }
+      saveArtistProfile(
+        artist.id,
+        { name: tn, bio: bio.trim(), verified: canModerateRole(role) ? verified : undefined, cover: nextCover },
+        role
       );
       setBusy(false);
       onClose();
@@ -153,11 +150,29 @@ export function ArtistsPage() {
 }
 
 export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: string) => void }) {
-  const { role } = useAuth();
+  const { role, activeArtistId } = useAuth();
   const { data, artistName, companyName } = useDemoStore();
+  const { playTrack } = useAudio();
   const [editing, setEditing] = useState<Artist | null>(null);
-  const person = data.artists[0];
-  const published = data.tracks.filter((t) => t.artist === 'a0' && t.status === 'approved' && t.kind === 'Bài hát');
+  const person = data.artists.find((a) => a.id === activeArtistId) || data.artists[0];
+  const published = data.tracks
+    .filter((t) => t.artist === activeArtistId && t.status === 'approved' && t.kind === 'Bài hát')
+    .sort((a, b) => b.created - a.created);
+  const pending = data.tracks.filter(
+    (t) => t.artist === activeArtistId && (t.status === 'pending' || t.status === 'ready')
+  );
+  const removed = data.tracks.filter(
+    (t) => t.artist === activeArtistId && (t.status === 'removed' || t.status === 'rejected')
+  );
+
+  if (!person) {
+    return (
+      <>
+        <PageHeader title="Hồ sơ nghệ sĩ" />
+        <EmptyState />
+      </>
+    );
+  }
 
   return (
     <>
@@ -174,17 +189,18 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
           </button>
         }
       />
-      <SectionBlock title="Bài hát đã phát hành">
+      <SectionBlock title="Bài hát mới nhất">
         <DataTable
           columns={[
-            { label: 'Tên bản phát hành', width: 28 },
-            { label: 'Loại', width: 12, cls: 'optional' },
-            { label: 'Nhà phát hành', width: 18, cls: 'medium' },
-            { label: 'Ngày gửi', width: 14, cls: 'optional' },
+            { label: '#', width: 7 },
+            { label: 'Tên bài hát', width: 32 },
+            { label: 'Nhà phát hành', width: 20, cls: 'medium' },
+            { label: 'Ngày cập nhật', width: 15, cls: 'optional' },
             { label: 'Trạng thái', width: 13, cls: 'medium' },
-            { label: 'Thao tác', width: 15 },
+            { label: 'Thao tác', width: 13 },
           ]}
-          rows={published.map((t) => [
+          rows={published.map((t, idx) => [
+            <span key="idx" className="sub">{idx + 1}</span>,
             <div className="song-info" key={t.id}>
               <PlayArt item={t} role={role} />
               <div className="grow">
@@ -194,16 +210,77 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
                 <span className="sub cut">{artistName(t)}</span>
               </div>
             </div>,
-            t.kind,
             companyName(t),
             formatDate(t.created),
             <StatusTag key="st" code={t.status} />,
-            <button key="act" type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
-              Chi tiết
-            </button>,
+            <div key="act" className="row-actions-inline">
+              <button type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
+                Chi tiết
+              </button>
+              <RowMenu
+                items={[
+                  { label: 'Xem chi tiết / Credits', onClick: () => onInspectTrack(t.id) },
+                  ...(t.audio || t.id.startsWith('t')
+                    ? [{ label: 'Nghe thử', onClick: () => void playTrack(t.id, role) }]
+                    : []),
+                  ...(role === 'artist' && t.publisher
+                    ? [{ label: 'Báo cáo NPH chỉnh sửa', onClick: () => onInspectTrack(t.id) }]
+                    : []),
+                ]}
+              />
+            </div>,
           ])}
         />
       </SectionBlock>
+      {pending.length ? (
+        <SectionBlock title="Tác phẩm chờ duyệt">
+          <DataTable
+            columns={[
+              { label: 'Tên tác phẩm', width: 40 },
+              { label: 'Loại', width: 14, cls: 'optional' },
+              { label: 'Ngày gửi', width: 18, cls: 'medium' },
+              { label: 'Trạng thái', width: 14 },
+              { label: 'Thao tác', width: 14 },
+            ]}
+            rows={pending.map((t) => [
+              <div className="song-info" key={t.id}>
+                <Artwork item={t} />
+                <button type="button" className="cut title-link" onClick={() => onInspectTrack(t.id)}>
+                  {t.name}
+                </button>
+              </div>,
+              t.kind,
+              formatDate(t.created),
+              <StatusTag key="st" code={t.status} />,
+              <button key="act" type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
+                Chi tiết
+              </button>,
+            ])}
+          />
+        </SectionBlock>
+      ) : null}
+      {removed.length ? (
+        <SectionBlock title="Bài bị gỡ / từ chối">
+          <DataTable
+            columns={[
+              { label: 'Tên tác phẩm', width: 40 },
+              { label: 'Lý do', width: 32, cls: 'medium' },
+              { label: 'Trạng thái', width: 14 },
+              { label: 'Thao tác', width: 14 },
+            ]}
+            rows={removed.map((t) => [
+              <button key={t.id} type="button" className="cut title-link" onClick={() => onInspectTrack(t.id)}>
+                {t.name}
+              </button>,
+              t.note || '—',
+              <StatusTag key="st" code={t.status} />,
+              <button key="act" type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
+                Chi tiết
+              </button>,
+            ])}
+          />
+        </SectionBlock>
+      ) : null}
       <ArtistModal key={editing?.id || 'none'} artist={editing} onClose={() => setEditing(null)} />
     </>
   );

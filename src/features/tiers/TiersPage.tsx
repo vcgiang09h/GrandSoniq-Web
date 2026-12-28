@@ -8,7 +8,7 @@ import type { TierPlan } from '@/lib/types';
 
 export function TiersPage() {
   const { role } = useAuth();
-  const { data, mutate } = useDemoStore();
+  const { data, updatePlanTier } = useDemoStore();
   const [editIdx, setEditIdx] = useState<number | null>(null);
   const [preview, setPreview] = useState(30);
   const [skip, setSkip] = useState(6);
@@ -42,16 +42,7 @@ export function TiersPage() {
     if (editing.ai !== next.ai) changes.push(`Playlist AI ${editing.ai} → ${next.ai}`);
     if (editing.quality !== next.quality) changes.push(`Âm thanh ${editing.quality} → ${next.quality}`);
 
-    mutate(
-      (prev) => ({
-        ...prev,
-        plans: prev.plans.map((p, i) => (i === editIdx ? next : p)),
-      }),
-      {
-        toast: 'Đã lưu hạn mức.',
-        audit: changes.length ? { role, what: 'Cập nhật hạn mức', target: editing.name, note: changes.join(', ') } : undefined,
-      }
-    );
+    updatePlanTier(editIdx, next, changes.length ? changes.join(', ') : undefined, role);
     setEditIdx(null);
   };
 

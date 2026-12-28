@@ -44,7 +44,7 @@ export const ROLES: Record<RoleKey, RoleMeta> = {
     adminRole: null,
     status: 'active',
     email: 'maiphuong@grandsoniq.vn',
-    desc: 'Gói Premium: chất lượng Lossless, không quảng cáo, tải ngoại tuyến, tạo phòng nghe chung, Music DNA & AI Playlist.',
+    desc: 'Gói Premium: chất lượng Lossless, không quảng cáo, tải ngoại tuyến, tạo phòng nghe chung & AI Playlist.',
   },
   artist: {
     label: 'Nghệ sĩ',
@@ -187,6 +187,9 @@ export const NAVIGATION: Record<RoleKey, NavGroup[]> = {
 
 export function allowedPagesForRole(role: RoleKey): PageKey[] {
   const list = NAVIGATION[role].flatMap((g) => g.items);
+  if (role === 'publisher' || role === 'admin' || role === 'locked') {
+    return list;
+  }
   return list.includes('top') ? list : [...list, 'top'];
 }
 
@@ -220,7 +223,9 @@ export function accessSummary(roleKey: RoleKey): AccessSummary {
         ? 'EDITOR'
         : r.adminRole === 'publisher'
           ? 'PUBLISHER'
-          : 'LISTENER';
+          : r.adminRole === 'artist'
+            ? 'ARTIST'
+            : 'LISTENER';
 
   return {
     roleKey,
@@ -256,16 +261,21 @@ export function checkPerm(perm: string, roleKey: RoleKey, plans?: TierPlan[]): P
   switch (perm) {
     case 'BROWSE_CATALOG':
     case 'STREAM_PREVIEW_30S':
-      return { ok: true, msg: 'Mọi vai trò đều xem được.' };
+      return s.isAdminOnly
+        ? { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin chỉ làm việc trong bảng quản trị, không nghe nhạc.' }
+        : { ok: true, msg: 'Mọi vai trò nghe nhạc đều xem được.' };
     case 'STREAM_FULL_TRACK':
+      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.roleKey === 'guest'
         ? { ok: false, reason: 'PREVIEW_LIMIT_REACHED', msg: `Khách chỉ nghe thử ${guestPlan.preview ?? 30} giây.` }
         : { ok: true, msg: 'Đã đăng nhập.' };
     case 'STREAM_HIGH_QUALITY':
+      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.effectiveTier === 'premium'
         ? { ok: true, msg: 'Đạt chuẩn 320 kbps.' }
         : { ok: false, reason: 'PREMIUM_REQUIRED', msg: 'Yêu cầu Premium (hoặc vai trò miễn Premium).' };
     case 'STREAM_LOSSLESS':
+      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.effectiveTier === 'premium' && (s.isExempt || premPlan.quality === 'Lossless')
         ? { ok: true, msg: 'FLAC Lossless khả dụng.' }
         : { ok: false, reason: 'PREMIUM_REQUIRED', msg: 'Yêu cầu Premium + chính sách Lossless.' };
@@ -273,6 +283,7 @@ export function checkPerm(perm: string, roleKey: RoleKey, plans?: TierPlan[]): P
     case 'REORDER_QUEUE':
     case 'DOWNLOAD_OFFLINE':
     case 'AD_FREE':
+      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.effectiveTier === 'premium'
         ? { ok: true, msg: s.isExempt ? 'Miễn Premium theo vai trò.' : 'Đang có gói Premium.' }
         : {

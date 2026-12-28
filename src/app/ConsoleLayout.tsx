@@ -13,11 +13,20 @@ import {
 import { Artwork, InitialAvatar } from '@/components/Artwork';
 import { DialogModal, InfoList } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
-import { EmptyState, StatusTag } from '@/components/StatusTag';
+import { EmptyState, StatusTag, TierPill } from '@/components/StatusTag';
+import { getFirebaseServices, isFirestoreStoreEnabled } from '@/lib/firebase';
 import { isPlayable } from '@/lib/trend';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { formatDate, formatTime, norm } from '@/lib/format';
+import {
+  NOTIFICATION_TYPE_LABELS,
+  deleteNotification,
+  markAllNotificationsRead,
+  markNotificationRead,
+  subscribeUserNotifications,
+  type UserNotification,
+} from '@/services/notifications';
 import type { PageKey, RoleKey, TrackKind } from '@/lib/types';
 
 import { OverviewPage } from '@/features/overview/OverviewPage';
@@ -50,8 +59,13 @@ export function ConsoleLayout() {
     canForward,
     navigate,
     goIntro,
+    signOutUser,
     travel,
     setDrawerOpen,
+    authMode,
+    firebaseUser,
+    activeArtistId,
+    activePublisherId,
   } = useAuth();
   const {
     data,
@@ -60,6 +74,7 @@ export function ConsoleLayout() {
     effectiveQualityLabel,
     markNotificationsSeen,
     sendFeedback,
+    showToast,
   } = useDemoStore();
   const {
     currentSongId,
@@ -82,6 +97,8 @@ export function ConsoleLayout() {
   const [finderOpen, setFinderOpen] = useState(false);
   const [finderQuery, setFinderQuery] = useState('');
   const [newsOpen, setNewsOpen] = useState(false);
+  const [notifTab, setNotifTab] = useState<'all' | 'unread'>('all');
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [inspectTrackId, setInspectTrackId] = useState<string | null>(null);
@@ -100,26 +117,60 @@ export function ConsoleLayout() {
   const omniRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
 
+  useEffect(() => {
+    if (!isFirestoreStoreEnabled || !firebaseUser?.uid) return;
+    const services = getFirebaseServices();
+    if (!services) return;
+    return subscribeUserNotifications(services.db, firebaseUser.uid, setNotifications);
+  }, [firebaseUser?.uid]);
+
+  const activeNotifications = isFirestoreStoreEnabled && firebaseUser ? notifications : [];
+  const unreadNotifCount = activeNotifications.filter((n) => !n.isRead).length;
+  const visibleNotifications =
+    notifTab === 'unread' ? activeNotifications.filter((n) => !n.isRead) : activeNotifications;
+
   const s = accessSummary(role);
   const meta = ROLES[role];
   const profile = currentProfile(role);
   const hasMiniPlayer = !s.isAdminOnly && !s.isLocked;
-  const hasUnread = data.audit.some((a) => a.at > data.seen);
+  const hasUnread =
+    isFirestoreStoreEnabled && firebaseUser
+      ? unreadNotifCount > 0 || data.audit.some((a) => a.at > data.seen)
+      : data.audit.some((a) => a.at > data.seen);
 
   const myTracks = useMemo(
-    () => data.tracks.filter((t) => (role === 'artist' ? t.artist === 'a0' : role === 'publisher' ? t.publisher === 'p0' : true)),
-    [data.tracks, role]
+    () =>
+      data.tracks.filter((t) =>
+        role === 'artist' ? t.artist === activeArtistId : role === 'publisher' ? t.publisher === activePublisherId : true
+      ),
+    [activeArtistId, activePublisherId, data.tracks, role]
+  );
+
+  // Nghệ sĩ (và vai trò nghe nhạc) được nghe toàn bộ bài hát đã duyệt; chỉ giới hạn chỉnh sửa ở bài tự phát hành.
+  const playableCatalog = useMemo(() => {
+    if (role === 'artist' || isListenerRole(role)) {
+      return data.tracks.filter((t) => t.status === 'approved' || t.artist === activeArtistId);
+    }
+    if (role === 'publisher') {
+      return data.tracks.filter((t) => t.status === 'approved' || t.publisher === activePublisherId);
+    }
+    return data.tracks;
+  }, [activeArtistId, activePublisherId, data.tracks, role]);
+
+  const ownArtist = useMemo(
+    () => data.artists.find((a) => a.id === activeArtistId) || data.artists[0],
+    [activeArtistId, data.artists]
   );
 
   const activeSong = useMemo(() => {
-    const cur = myTracks.find((t) => t.id === currentSongId);
+    const cur = playableCatalog.find((t) => t.id === currentSongId);
     if (isPlayable(cur)) return cur;
-    return myTracks.find((t) => isPlayable(t) && t.status === 'approved');
-  }, [currentSongId, myTracks]);
+    return playableCatalog.find((t) => isPlayable(t) && t.status === 'approved');
+  }, [currentSongId, playableCatalog]);
 
   const queueTracks = useMemo(
-    () => myTracks.filter((t) => isPlayable(t) && (t.status === 'approved' || t.id === currentSongId)),
-    [currentSongId, myTracks]
+    () => playableCatalog.filter((t) => isPlayable(t) && (t.status === 'approved' || t.id === currentSongId)),
+    [currentSongId, playableCatalog]
   );
 
   const badges: Partial<Record<PageKey, number>> = useMemo(
@@ -146,13 +197,16 @@ export function ConsoleLayout() {
     const links = allowedPagesForRole(role)
       .filter((id) => norm(PAGES[id][0]).includes(q))
       .map((id) => ({ type: 'page' as const, id, label: PAGES[id][0], icon: PAGES[id][1] }));
-    const scopeTracks = isListenerRole(role) ? data.tracks.filter((t) => t.status === 'approved') : myTracks;
+    const scopeTracks =
+      isListenerRole(role) || role === 'artist' || role === 'publisher'
+        ? playableCatalog
+        : data.tracks;
     const tracks = scopeTracks
       .filter((t) => norm(`${t.name} ${artistName(t)}`).includes(q))
       .slice(0, 10)
       .map((t) => ({ type: 'track' as const, track: t }));
     return { links, tracks };
-  }, [artistName, data.tracks, finderQuery, myTracks, role]);
+  }, [artistName, data.tracks, finderQuery, playableCatalog, role]);
 
   // Close popovers on outside click / keyboard shortcuts
   useEffect(() => {
@@ -228,6 +282,7 @@ export function ConsoleLayout() {
           <TracksPage
             mode={page}
             onInspectTrack={setInspectTrackId}
+            onEditTrack={(id) => setReleaseModal({ open: true, editId: id })}
             onCreateRelease={(kind) => setReleaseModal({ open: true, kind })}
           />
         );
@@ -255,9 +310,9 @@ export function ConsoleLayout() {
       case 'profile':
         return <ProfilePage onInspectTrack={setInspectTrackId} />;
       case 'reports':
-        return <ReportsPage />;
+        return <ReportsPage onInspectTrack={setInspectTrackId} />;
       case 'artist-reports':
-        return <ArtistReportsPage />;
+        return <ArtistReportsPage onInspectTrack={setInspectTrackId} />;
       case 'curation':
         return <CurationPage onEditPlaylist={setEditPlaylistId} onOpenSpotlight={() => setSpotlightOpen(true)} />;
       case 'banners':
@@ -444,49 +499,55 @@ export function ConsoleLayout() {
             <Icon name="bell" />
           </button>
 
-          <details className="switcher" ref={switcherRef}>
-            <summary title="Chuyển tài khoản" aria-label={`Chuyển tài khoản, hiện tại là ${meta.label}`}>
-              <Icon name={meta.icon} />
-              {meta.label}
-              <Icon name="down" />
-            </summary>
-            <nav className="roles" aria-label="Chuyển tài khoản">
-              {ROLE_KEYS.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  className="role"
-                  aria-pressed={role === id}
-                  onClick={() => {
-                    if (switcherRef.current) switcherRef.current.open = false;
-                    navigate('home', id);
-                  }}
-                >
-                  <Icon name={ROLES[id].icon} />
-                  {ROLES[id].label}
-                  {id === role ? <Icon name="check" /> : null}
-                </button>
-              ))}
-            </nav>
-          </details>
+          {authMode === 'demo' ? (
+            <>
+              <details className="switcher" ref={switcherRef}>
+                <summary title="Chuyển tài khoản" aria-label={`Chuyển tài khoản, hiện tại là ${meta.label}`}>
+                  <Icon name={meta.icon} />
+                  {meta.label}
+                  <Icon name="down" />
+                </summary>
+                <nav className="roles" aria-label="Chuyển tài khoản">
+                  {ROLE_KEYS.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="role"
+                      aria-pressed={role === id}
+                      onClick={() => {
+                        if (switcherRef.current) switcherRef.current.open = false;
+                        navigate('home', id);
+                      }}
+                    >
+                      <Icon name={ROLES[id].icon} />
+                      {ROLES[id].label}
+                      {id === role ? <Icon name="check" /> : null}
+                    </button>
+                  ))}
+                </nav>
+              </details>
 
-          <div className="mobile-roles">
-            <label className="select">
-              <select
-                aria-label="Chuyển tài khoản"
-                id="role-switch"
-                value={role}
-                onChange={(e) => navigate('home', e.target.value as RoleKey)}
-              >
-                {ROLE_KEYS.map((id) => (
-                  <option key={id} value={id}>
-                    {ROLES[id].label}
-                  </option>
-                ))}
-              </select>
-              <Icon name="down" />
-            </label>
-          </div>
+              <div className="mobile-roles">
+                <label className="select">
+                  <select
+                    aria-label="Chuyển tài khoản"
+                    id="role-switch"
+                    value={role}
+                    onChange={(e) => navigate('home', e.target.value as RoleKey)}
+                  >
+                    {ROLE_KEYS.map((id) => (
+                      <option key={id} value={id}>
+                        {ROLES[id].label}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon name="down" />
+                </label>
+              </div>
+            </>
+          ) : (
+            <TierPill>{meta.label}</TierPill>
+          )}
 
           <button
             type="button"
@@ -495,7 +556,7 @@ export function ConsoleLayout() {
             title={profile.name}
             onClick={() => setAccountOpen(true)}
           >
-            {role === 'artist' ? <Artwork item={data.artists[0]} /> : <InitialAvatar name={profile.name} size={34} />}
+            {role === 'artist' && ownArtist ? <Artwork item={ownArtist} /> : <InitialAvatar name={profile.name} size={34} />}
           </button>
         </div>
       </header>
@@ -563,7 +624,7 @@ export function ConsoleLayout() {
                   <Artwork item={activeSong} />
                 </span>
                 <span className="grow">
-                  <b className="cut">{activeSong.name}</b>
+                  <b className={activeSong.name.length > 26 ? 'is-marquee' : 'cut'}>{activeSong.name}</b>
                   <span className="sub cut">
                     {artistName(activeSong)} · {effectiveQualityLabel(role)}
                   </span>
@@ -673,8 +734,92 @@ export function ConsoleLayout() {
       ) : null}
 
       {/* Global Dialogs */}
-      <DialogModal open={newsOpen} title="Thông báo" onClose={() => setNewsOpen(false)}>
-        {recentNews.length ? (
+      <DialogModal
+        open={newsOpen}
+        title={unreadNotifCount > 0 ? `Trung tâm thông báo (${unreadNotifCount})` : 'Trung tâm thông báo'}
+        onClose={() => setNewsOpen(false)}
+      >
+        {isFirestoreStoreEnabled && firebaseUser ? (
+          <>
+            <div className="notif-toolbar">
+              <div className="tabs">
+                <button
+                  type="button"
+                  aria-pressed={notifTab === 'all'}
+                  onClick={() => setNotifTab('all')}
+                >
+                  Tất cả ({activeNotifications.length})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={notifTab === 'unread'}
+                  onClick={() => setNotifTab('unread')}
+                >
+                  Chưa đọc ({unreadNotifCount})
+                </button>
+              </div>
+              {unreadNotifCount > 0 ? (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    const services = getFirebaseServices();
+                    if (!services) return;
+                    void markAllNotificationsRead(services.db, activeNotifications).then((count) => {
+                      if (count > 0) showToast(`Đã đánh dấu đã đọc ${count} thông báo.`);
+                    });
+                  }}
+                >
+                  Đánh dấu tất cả đã đọc
+                </button>
+              ) : null}
+            </div>
+            {visibleNotifications.length ? (
+              <div className="notif-list">
+                {visibleNotifications.map((item) => (
+                  <div key={item.id} className={`notif-item ${item.isRead ? '' : 'unread'}`.trim()}>
+                    {!item.isRead ? <span className="notif-dot" aria-hidden="true" /> : null}
+                    <button
+                      type="button"
+                      className="notif-body"
+                      onClick={() => {
+                        if (!item.isRead) {
+                          const services = getFirebaseServices();
+                          if (services) void markNotificationRead(services.db, item.id);
+                        }
+                      }}
+                    >
+                      <div className="notif-meta">
+                        <TierPill tone={item.type === 'security' ? 'lime' : ''}>
+                          {NOTIFICATION_TYPE_LABELS[item.type]}
+                        </TierPill>
+                        <small className="sub">
+                          {item.createdAt ? formatDate(item.createdAt) : 'Vừa xong'}
+                        </small>
+                      </div>
+                      <strong>{item.title}</strong>
+                      {item.body ? <p>{item.body}</p> : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title="Xóa thông báo"
+                      aria-label="Xóa thông báo"
+                      onClick={() => {
+                        const services = getFirebaseServices();
+                        if (services) void deleteNotification(services.db, item.id);
+                      }}
+                    >
+                      <Icon name="close" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState message={notifTab === 'unread' ? 'Không còn thông báo chưa đọc.' : 'Chưa có thông báo cá nhân nào.'} />
+            )}
+          </>
+        ) : recentNews.length ? (
           recentNews.map((entry, idx) => (
             <div key={idx} className="history">
               <Icon name="bell" />
@@ -715,7 +860,7 @@ export function ConsoleLayout() {
             className="btn"
             onClick={() => {
               setAccountOpen(false);
-              goIntro();
+              void signOutUser();
             }}
           >
             Đăng xuất

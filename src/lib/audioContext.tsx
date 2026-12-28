@@ -6,7 +6,7 @@ import { AudioEngineContext, type AudioContextValue } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 
 export function AudioProvider({ children }: { children: React.ReactNode }) {
-  const { data, mediaURLs, publishedSongs, showToast } = useDemoStore();
+  const { data, mediaURLs, publishedSongs, showToast, recordPlay } = useDemoStore();
 
   const introAudioRef = useRef<HTMLAudioElement | null>(null);
   const playerAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -39,11 +39,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     playerStateRef.current = { currentSongId, playerLoop };
   }, [currentSongId, playerLoop]);
 
-  const roleTracks = useCallback(
-    (role: RoleKey) =>
-      data.tracks.filter((t) => (role === 'artist' ? t.artist === 'a0' : role === 'publisher' ? t.publisher === 'p0' : true)),
-    [data.tracks]
-  );
+  const roleTracks = useCallback(() => data.tracks, [data.tracks]);
 
   const toggleSample = useCallback(
     async (id?: string, restart = false) => {
@@ -70,13 +66,14 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         await audio.play();
+        recordPlay(targetId);
       } catch (err) {
         if ((err as DOMException)?.name !== 'AbortError') {
           showToast('Chưa phát được đoạn nhạc thử.');
         }
       }
     },
-    [mediaURLs, publishedSongs, showToast]
+    [mediaURLs, publishedSongs, recordPlay, showToast]
   );
 
   const startIntroQueue = useCallback(
@@ -129,7 +126,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       }
       const audio = playerAudioRef.current;
       if (!audio) return;
-      const item = roleTracks(role).find((t) => t.id === id);
+      const item = roleTracks().find((t) => t.id === id);
       if (!isPlayable(item)) return;
 
       if (playerStateRef.current.currentSongId === id && !audio.paused) {
@@ -149,18 +146,19 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         await audio.play();
+        recordPlay(id);
       } catch (err) {
         if ((err as DOMException)?.name !== 'AbortError') {
           showToast('Trình duyệt chưa phát được bản ghi này.');
         }
       }
     },
-    [mediaURLs, roleTracks, showToast]
+    [mediaURLs, recordPlay, roleTracks, showToast]
   );
 
   const stepTrack = useCallback(
     (offset: number, role: RoleKey) => {
-      const list = roleTracks(role).filter(
+      const list = roleTracks().filter(
         (t) => isPlayable(t) && (t.status === 'approved' || t.id === playerStateRef.current.currentSongId)
       );
       const audio = playerAudioRef.current;

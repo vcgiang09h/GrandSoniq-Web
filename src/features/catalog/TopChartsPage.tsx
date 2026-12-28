@@ -9,13 +9,24 @@ import { useDemoStore } from '@/lib/useDemoStore';
 import { TopSongsCard } from '@/features/overview/StudioBlocks';
 
 export function TopChartsPage({ onInspectTrack }: { onInspectTrack: (trackId: string) => void }) {
-  const { role, period, setPeriod } = useAuth();
+  const { role, period, setPeriod, activeArtistId, activePublisherId } = useAuth();
   const { data } = useDemoStore();
   const isListener = isListenerRole(role);
 
+  const chartTracks = useMemo(
+    () =>
+      role === 'publisher'
+        ? data.tracks.filter((t) => t.publisher === activePublisherId)
+        : data.tracks.filter((t) => t.status === 'approved'),
+    [activePublisherId, data.tracks, role]
+  );
+
   const myTracks = useMemo(
-    () => data.tracks.filter((t) => (role === 'artist' ? t.artist === 'a0' : role === 'publisher' ? t.publisher === 'p0' : true)),
-    [data.tracks, role]
+    () =>
+      data.tracks.filter((t) =>
+        role === 'artist' ? t.artist === activeArtistId : role === 'publisher' ? t.publisher === activePublisherId : true
+      ),
+    [activeArtistId, activePublisherId, data.tracks, role]
   );
 
   return (
@@ -34,7 +45,7 @@ export function TopChartsPage({ onInspectTrack }: { onInspectTrack: (trackId: st
           </>
         }
       />
-      <TopSongsCard role={role} period={period} myTracks={myTracks} full onInspect={onInspectTrack} />
+      <TopSongsCard role={role} period={period} myTracks={chartTracks} full onInspect={onInspectTrack} />
     </>
   );
 }

@@ -3,14 +3,15 @@ import { useAuth } from '@/auth/useAuth';
 import { Artwork } from '@/components/Artwork';
 import { DataTable, FilterTabs, SearchField } from '@/components/DataTable';
 import { DialogModal, InfoList } from '@/components/DialogModal';
+import { RowMenu } from '@/components/RowMenu';
 import { PageHeader, StatusTag } from '@/components/StatusTag';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { ADMIN_ROLE_LABELS, matchText } from '@/lib/format';
 import type { AdminRole, UserRecord } from '@/lib/types';
 
 export function UsersPage() {
-  const { role, filter, setFilter, query, setQuery } = useAuth();
-  const { data, mutate } = useDemoStore();
+  const { role, filter, setFilter, query, setQuery, activeUserId } = useAuth();
+  const { data, updateUserAccess, showToast } = useDemoStore();
   const [editing, setEditing] = useState<UserRecord | null>(null);
   const [nextRole, setNextRole] = useState<AdminRole>('listener');
   const [nextStatus, setNextStatus] = useState<'active' | 'locked'>('active');
@@ -41,7 +42,7 @@ export function UsersPage() {
     setError('');
     const locked = nextStatus === 'locked';
     const trimmed = note.trim();
-    if (editing.id === 'GS-106' && (locked || nextRole !== 'admin')) {
+    if (editing.id === activeUserId && (locked || nextRole !== 'admin')) {
       setError('Giữ quyền truy cập cho tài khoản quản trị hiện tại.');
       return;
     }
@@ -54,15 +55,11 @@ export function UsersPage() {
       editing.role !== nextRole ? `Đổi vai trò thành ${ADMIN_ROLE_LABELS[nextRole]}` : '',
     ].filter(Boolean);
 
-    mutate(
-      (prev) => ({
-        ...prev,
-        users: prev.users.map((u) => (u.id === editing.id ? { ...u, locked, role: nextRole, note: trimmed } : u)),
-      }),
-      {
-        toast: 'Đã cập nhật tài khoản.',
-        audit: { role, what: changes.join(' · ') || 'Cập nhật tài khoản', target: editing.name, note: trimmed },
-      }
+    updateUserAccess(
+      editing.id,
+      { locked, role: nextRole, note: trimmed },
+      changes.join(' · ') || 'Cập nhật tài khoản',
+      role
     );
     setEditing(null);
   };
@@ -101,9 +98,23 @@ export function UsersPage() {
           ADMIN_ROLE_LABELS[u.role],
           u.tier,
           <StatusTag key="st" code={u.locked ? 'locked' : 'active'} />,
-          <button key="act" type="button" className="btn small" onClick={() => openUser(u)}>
-            Quản lý
-          </button>,
+          <div key="act" className="row-actions-inline">
+            <button type="button" className="btn small" onClick={() => openUser(u)}>
+              Quản lý
+            </button>
+            <RowMenu
+              items={[
+                { label: 'Chỉnh vai trò / trạng thái', onClick: () => openUser(u) },
+                {
+                  label: 'Sao chép email',
+                  disabled: !u.email,
+                  onClick: () => {
+                    void navigator.clipboard?.writeText(u.email).then(() => showToast('Đã sao chép email.'));
+                  },
+                },
+              ]}
+            />
+          </div>,
         ])}
       />
 

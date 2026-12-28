@@ -11,7 +11,7 @@ import { useDemoStore } from '@/lib/useDemoStore';
 
 export function PlaylistEditModal({ list, onClose }: { list: EditorialList | null; onClose: () => void }) {
   const { role } = useAuth();
-  const { data, mutate, saveFiles } = useDemoStore();
+  const { data, saveEditorialList, saveFiles } = useDemoStore();
   const [name, setName] = useState(list?.name || '');
   const [artIndex, setArtIndex] = useState(list?.art ?? 0);
   const [enabled, setEnabled] = useState(list?.enabled ?? true);
@@ -47,15 +47,10 @@ export function PlaylistEditModal({ list, onClose }: { list: EditorialList | nul
         const bitmap = await createImageBitmap(coverFile);
         bitmap.close();
         nextCover = uid();
-        await saveFiles([[nextCover, coverFile]]);
+        const remoteUrls = await saveFiles([[nextCover, coverFile]]);
+        nextCover = remoteUrls.get(nextCover) ?? nextCover;
       }
-      mutate(
-        (prev) => ({
-          ...prev,
-          lists: prev.lists.map((l) => (l.id === list.id ? { ...l, name: tn, enabled, art: artIndex, cover: nextCover } : l)),
-        }),
-        { toast: 'Đã lưu playlist.', audit: { role, what: 'Chỉnh sửa playlist', target: tn } }
-      );
+      saveEditorialList(list.id, { name: tn, enabled, art: artIndex, cover: nextCover }, role);
       setBusy(false);
       onClose();
     } catch (err) {
@@ -118,7 +113,7 @@ export function PlaylistEditModal({ list, onClose }: { list: EditorialList | nul
 
 function SpotlightForm({ onClose }: { onClose: () => void }) {
   const { role } = useAuth();
-  const { data, visibleLists, mutate } = useDemoStore();
+  const { data, visibleLists, updateSpotlight } = useDemoStore();
   const enabledLists = visibleLists().filter((l) => l.enabled);
   const [selected, setSelected] = useState(data.spotlight);
 
@@ -126,10 +121,7 @@ function SpotlightForm({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     const target = enabledLists.find((l) => l.id === selected);
     if (!target) return;
-    mutate((prev) => ({ ...prev, spotlight: selected }), {
-      toast: 'Đã đổi playlist tiêu điểm.',
-      audit: { role, what: 'Xuất bản tiêu điểm', target: target.name },
-    });
+    updateSpotlight(selected, role);
     onClose();
   };
 
@@ -174,7 +166,16 @@ export function CurationPage({
   onOpenSpotlight: () => void;
 }) {
   const { role, curationTab, setCurationTab } = useAuth();
-  const { data, artistName, visibleLists, mutate, showToast } = useDemoStore();
+  const {
+    data,
+    artistName,
+    visibleLists,
+    reorderEditorialLists,
+    reorderRanking,
+    addToRanking,
+    removeFromRanking,
+    showToast,
+  } = useDemoStore();
   const [addOpen, setAddOpen] = useState(false);
   const [addSongId, setAddSongId] = useState('');
 
@@ -194,21 +195,12 @@ export function CurationPage({
     if (i < 0 || !items[next]) return;
     const item = items[i];
     [items[i], items[next]] = [items[next], items[i]];
-    mutate(
-      (prev) =>
-        isLists
-          ? { ...prev, lists: [...(items as EditorialList[]), ...prev.lists.filter((l) => l.removed)] }
-          : { ...prev, ranking: items.map((t) => t.id) },
-      {
-        toast: 'Đã lưu thứ tự mới.',
-        audit: {
-          role,
-          what: isLists ? 'Sắp xếp playlist' : 'Cập nhật thứ hạng',
-          target: item.name,
-          note: `Vị trí ${next + 1}`,
-        },
-      }
-    );
+    const orderedIds = items.map((t) => t.id);
+    if (isLists) {
+      reorderEditorialLists(orderedIds, item.name, next + 1, role);
+    } else {
+      reorderRanking(orderedIds, item.name, next + 1, role);
+    }
   };
 
   const openAdd = () => {
@@ -224,10 +216,7 @@ export function CurationPage({
     e.preventDefault();
     const target = data.tracks.find((t) => t.id === addSongId);
     if (!target) return;
-    mutate((prev) => ({ ...prev, ranking: [...prev.ranking, addSongId] }), {
-      toast: 'Đã thêm bài vào bảng xếp hạng.',
-      audit: { role, what: 'Thêm vào bảng xếp hạng', target: target.name },
-    });
+    addToRanking(addSongId, role);
     setAddOpen(false);
   };
 
@@ -296,12 +285,7 @@ export function CurationPage({
                 className="icon-btn"
                 title="Bỏ khỏi bảng xếp hạng"
                 aria-label="Bỏ khỏi bảng xếp hạng"
-                onClick={() =>
-                  mutate((prev) => ({ ...prev, ranking: prev.ranking.filter((k) => k !== item.id) }), {
-                    toast: 'Đã bỏ bài khỏi bảng xếp hạng.',
-                    audit: { role, what: 'Bỏ khỏi bảng xếp hạng', target: item.name },
-                  })
-                }
+                onClick={() => removeFromRanking(item.id, role)}
               >
                 <Icon name="close" />
               </button>

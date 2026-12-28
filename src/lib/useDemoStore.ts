@@ -1,14 +1,18 @@
 import { createContext, useContext } from 'react';
 import type {
   AccountProfile,
+  AdminRole,
   BannerTargetType,
   DemoState,
   EditorialList,
   PlaylistAccess,
   RoleKey,
+  TierPlan,
   Track,
   UserSettings,
 } from '@/lib/types';
+
+export type ReviewDecision = 'approve' | 'reject' | 'remove';
 
 export interface DemoStoreContextValue {
   data: DemoState;
@@ -21,11 +25,35 @@ export interface DemoStoreContextValue {
   publishedSongs: () => Track[];
   currentProfile: (role: RoleKey) => { name: string; email: string; gender: string; birthDate: string };
   effectiveQualityLabel: (role: RoleKey) => string;
-  saveFiles: (files: Array<[string, File]>) => Promise<void>;
-  mutate: (
-    updater: (prev: DemoState) => DemoState,
-    opts?: { toast?: string; audit?: { role: RoleKey; what: string; target: string; note?: string } }
+  saveFiles: (files: Array<[string, File]>) => Promise<Map<string, string>>;
+  saveTrack: (track: Track, isNew: boolean, actionLabel: string, role: RoleKey) => void;
+  recordPlay: (songId: string) => void;
+  reviewTrack: (trackId: string, decision: ReviewDecision, note: string, role: RoleKey) => void;
+  resolveReport: (reportId: string, result: 'dismissed' | 'resolved', note: string, role: RoleKey) => void;
+  saveEditorialList: (
+    id: string,
+    patch: { name: string; enabled: boolean; art: number; cover: string | null },
+    role: RoleKey
   ) => void;
+  updateSpotlight: (listId: string, role: RoleKey) => void;
+  reorderEditorialLists: (orderedIds: string[], movedName: string, newPosition: number, role: RoleKey) => void;
+  reorderRanking: (orderedIds: string[], movedName: string, newPosition: number, role: RoleKey) => void;
+  addToRanking: (trackId: string, role: RoleKey) => void;
+  removeFromRanking: (trackId: string, role: RoleKey) => void;
+  updatePlanTier: (index: number, nextPlan: TierPlan, auditNote: string | undefined, role: RoleKey) => void;
+  saveArtistProfile: (
+    artistId: string,
+    patch: { name: string; bio: string; verified?: boolean; cover: string | null },
+    role: RoleKey
+  ) => void;
+  saveCompany: (companyId: string, patch: { name: string; rep: string; active: boolean }, role: RoleKey) => void;
+  updateUserAccess: (
+    userId: string,
+    patch: { locked: boolean; role: AdminRole; note: string },
+    auditWhat: string,
+    role: RoleKey
+  ) => void;
+  changePassword: (role: RoleKey) => void;
   updateSettings: (patch: Partial<UserSettings>, toastMsg?: string) => void;
   updateAccountProfile: (role: RoleKey, profile: AccountProfile) => void;
   toggleFavorite: (trackId: string, role: RoleKey) => void;

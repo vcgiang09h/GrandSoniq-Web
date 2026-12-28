@@ -3,16 +3,21 @@ import { useAuth } from '@/auth/useAuth';
 import { DataTable } from '@/components/DataTable';
 import { DialogModal, InfoList } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
+import { RowMenu } from '@/components/RowMenu';
 import { PageHeader, StatusTag } from '@/components/StatusTag';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { ArtistReport } from '@/lib/types';
 
-export function ArtistReportsPage() {
-  const { role } = useAuth();
+export function ArtistReportsPage({ onInspectTrack }: { onInspectTrack?: (trackId: string) => void }) {
+  const { role, activeArtistId, activePublisherId } = useAuth();
   const { data, submitArtistReport, resolveArtistReport } = useDemoStore();
   const isArtist = role === 'artist';
 
-  const pubSongs = data.tracks.filter((t) => t.publisher === 'p0' && t.artist === 'a0' && t.kind === 'Bài hát');
+  const pubSongs = data.tracks.filter((t) =>
+    isArtist
+      ? t.artist === activeArtistId && t.kind === 'Bài hát'
+      : t.publisher === activePublisherId && t.kind === 'Bài hát'
+  );
   const [submitOpen, setSubmitOpen] = useState(false);
   const [songId, setSongId] = useState(pubSongs[0]?.id || '');
   const [reason, setReason] = useState('');
@@ -77,16 +82,25 @@ export function ArtistReportsPage() {
           : 'Tiếp nhận và phản hồi các yêu cầu chỉnh sửa từ nghệ sĩ.'}
       </p>
       <DataTable
-        columns={[
-          { label: 'Mã', width: 12 },
-          { label: 'Bài hát', width: 24 },
-          { label: 'Lý do', width: 30, cls: 'medium' },
-          { label: 'Trạng thái', width: 16 },
-          { label: 'Thao tác', width: 18 },
-        ]}
+        columns={
+          role === 'admin'
+            ? [
+                { label: 'Mã', width: 12 },
+                { label: 'Bài hát', width: 24 },
+                { label: 'Lý do', width: 30, cls: 'medium' },
+                { label: 'Trạng thái', width: 16 },
+                { label: 'Thao tác', width: 18 },
+              ]
+            : [
+                { label: 'Bài hát', width: 28 },
+                { label: 'Lý do', width: 36, cls: 'medium' },
+                { label: 'Trạng thái', width: 18 },
+                { label: 'Thao tác', width: 18 },
+              ]
+        }
         rows={data.artistReports.map((r) => [
-          <b key={r.id}>{r.id}</b>,
-          r.songTitle,
+          ...(role === 'admin' ? [<b key={r.id}>{r.id}</b>] : []),
+          <b key="song">{r.songTitle}</b>,
           <span key="rs">
             {r.reason}
             {r.reply ? (
@@ -97,22 +111,40 @@ export function ArtistReportsPage() {
             ) : null}
           </span>,
           <StatusTag key="st" code={r.status} />,
-          !isArtist && r.status === 'open' ? (
-            <button
-              key="act"
-              type="button"
-              className="btn small primary"
-              onClick={() => {
-                setResolving(r);
-                setReply('');
-                setReplyErr('');
-              }}
-            >
-              Phản hồi
-            </button>
-          ) : (
-            '—'
-          ),
+          <div key="act" className="row-actions-inline">
+            {!isArtist && r.status === 'open' ? (
+              <button
+                type="button"
+                className="btn small primary"
+                onClick={() => {
+                  setResolving(r);
+                  setReply('');
+                  setReplyErr('');
+                }}
+              >
+                Phản hồi
+              </button>
+            ) : null}
+            <RowMenu
+              items={[
+                ...(!isArtist && r.status === 'open'
+                  ? [
+                      {
+                        label: 'Phản hồi yêu cầu',
+                        onClick: () => {
+                          setResolving(r);
+                          setReply('');
+                          setReplyErr('');
+                        },
+                      },
+                    ]
+                  : []),
+                ...(r.songId && onInspectTrack
+                  ? [{ label: 'Mở chi tiết bài hát', onClick: () => onInspectTrack(r.songId) }]
+                  : []),
+              ]}
+            />
+          </div>,
         ])}
       />
 
@@ -148,7 +180,13 @@ export function ArtistReportsPage() {
 
       <DialogModal
         open={!!resolving}
-        title={resolving ? `Phản hồi yêu cầu ${resolving.id}` : ''}
+        title={
+          resolving
+            ? role === 'admin'
+              ? `Phản hồi yêu cầu ${resolving.id}`
+              : `Phản hồi yêu cầu · ${resolving.songTitle}`
+            : ''
+        }
         onClose={() => setResolving(null)}
       >
         {resolving ? (

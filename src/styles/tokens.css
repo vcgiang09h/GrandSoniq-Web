@@ -28,15 +28,20 @@
 
 :root {
   color-scheme: dark;
-  --bg: #101011;
-  --panel: #19191b;
-  --hover: #242426;
-  --line: #2b2b2e;
-  --text: #f6f6f7;
-  --soft: #b4b4bc;
-  --muted: #96969f;
-  --lime: #d0f965;
-  --red: #ff9a92;
+  --bg: #111514;
+  --bg-glow: #1c231e;
+  --panel: #1b211e;
+  --panel-purple: #26213a;
+  --hover: #232a26;
+  --art-bg: #303b32;
+  --line: #2a322e;
+  --line-soft: rgba(255, 255, 255, 0.08);
+  --text: #f4f5f1;
+  --soft: #c7cdc7;
+  --muted: #b8bfb8;
+  --lime: #dfff73;
+  --lime-ink: #111514;
+  --red: #ff7a7a;
   --bar: 72px;
   --side: 222px;
   --concert: url('/assets/concert.jpg');

@@ -2,6 +2,7 @@ import { Artwork, PlayArt } from '@/components/Artwork';
 import { Icon } from '@/components/Icons';
 import { computeTrendData } from '@/lib/trend';
 import { EmptyState, SectionBlock, StatusTag } from '@/components/StatusTag';
+import { useAuth } from '@/auth/useAuth';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { num, STATE_LABELS } from '@/lib/format';
 import type { Artist, EditorialList, PageKey, RoleKey, Track } from '@/lib/types';
@@ -121,10 +122,12 @@ export function SpotlightCard({
   myTracks: Track[];
   onNavigate: (page: PageKey) => void;
 }) {
+  const { activePublisherId } = useAuth();
   const { data } = useDemoStore();
   const isPublisher = role === 'publisher';
   const openCount = data.reports.filter((r) => r.status === 'open').length;
-  const title = isPublisher ? data.companies[0]?.name || 'Đơn vị' : openCount ? `${openCount} báo cáo` : 'Đã xử lý xong';
+  const ownCompany = data.companies.find((c) => c.id === activePublisherId) || data.companies[0];
+  const title = isPublisher ? ownCompany?.name || 'Đơn vị' : openCount ? `${openCount} báo cáo` : 'Đã xử lý xong';
   const sub = isPublisher
     ? `${new Set(myTracks.map((t) => t.artist)).size} nghệ sĩ · ${myTracks.length} bản phát hành`
     : openCount

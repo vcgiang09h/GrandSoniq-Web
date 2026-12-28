@@ -3,6 +3,7 @@ import { useAuth } from '@/auth/useAuth';
 import { checkPerm } from '@/auth/permissions';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
+import { RowMenu } from '@/components/RowMenu';
 import { EmptyState, PageHeader, StatusTag } from '@/components/StatusTag';
 import { useDemoStore } from '@/lib/useDemoStore';
 
@@ -76,13 +77,16 @@ export function RoomsPage() {
                 Thành viên: {r.members}/{r.maxMembers}
               </div>
               {isAdmin && r.active ? (
-                <div className="tools">
+                <div className="tools row-actions-inline">
                   <button type="button" className="btn small danger" onClick={() => closeRoom(r.id, false, role)}>
                     Đóng phòng
                   </button>
-                  <button type="button" className="btn small danger" onClick={() => closeRoom(r.id, true, role)}>
-                    Đóng &amp; khóa chủ phòng
-                  </button>
+                  <RowMenu
+                    items={[
+                      { label: 'Đóng phòng', danger: true, onClick: () => closeRoom(r.id, false, role) },
+                      { label: 'Đóng & khóa chủ phòng', danger: true, onClick: () => closeRoom(r.id, true, role) },
+                    ]}
+                  />
                 </div>
               ) : null}
             </article>

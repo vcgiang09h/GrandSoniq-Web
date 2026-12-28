@@ -4,7 +4,9 @@ import { PAGES } from '@/auth/permissions';
 import { PlayArt } from '@/components/Artwork';
 import { DataTable, FilterTabs, SearchField } from '@/components/DataTable';
 import { Icon } from '@/components/Icons';
+import { RowMenu } from '@/components/RowMenu';
 import { PageHeader, StatusTag } from '@/components/StatusTag';
+import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { formatDate, matchText } from '@/lib/format';
 import type { TrackKind } from '@/lib/types';
@@ -12,21 +14,40 @@ import type { TrackKind } from '@/lib/types';
 export function TracksPage({
   mode,
   onInspectTrack,
+  onEditTrack,
   onCreateRelease,
 }: {
   mode: 'releases' | 'review' | 'catalog';
   onInspectTrack: (trackId: string) => void;
+  onEditTrack: (trackId: string) => void;
   onCreateRelease: (kind?: TrackKind) => void;
 }) {
-  const { role, filter, setFilter, query, setQuery } = useAuth();
+  const { role, filter, setFilter, query, setQuery, activeArtistId, activePublisherId, activeUserId } = useAuth();
   const { data, artistName, companyName } = useDemoStore();
+  const { playTrack } = useAudio();
 
   const isReview = mode === 'review';
   const isOwn = mode === 'releases';
 
   const myTracks = useMemo(
-    () => data.tracks.filter((t) => (role === 'artist' ? t.artist === 'a0' : role === 'publisher' ? t.publisher === 'p0' : true)),
-    [data.tracks, role]
+    () =>
+      data.tracks.filter((t) => {
+        if (role === 'artist') {
+          if (t.artist !== activeArtistId) return false;
+          // Studio Nghệ sĩ chỉ hiển thị tác phẩm do chính nghệ sĩ tự đăng;
+          // bài do NPH đăng giúp xem tại Profile kèm menu ⋮ báo cáo chỉnh sửa.
+          if (isOwn && t.publisher && t.submittedByUid && t.submittedByUid !== activeUserId) {
+            return false;
+          }
+          if (isOwn && t.publisher && !t.submittedByUid) {
+            return false;
+          }
+          return true;
+        }
+        if (role === 'publisher') return t.publisher === activePublisherId;
+        return true;
+      }),
+    [activeArtistId, activePublisherId, activeUserId, data.tracks, isOwn, role]
   );
 
   const filterOptions: Array<[string, string]> = isReview
@@ -104,9 +125,28 @@ export function TracksPage({
           companyName(t),
           formatDate(t.created),
           <StatusTag code={t.status} key="st" />,
-          <button type="button" className="btn small" key="act" onClick={() => onInspectTrack(t.id)}>
-            {isReview && t.status === 'pending' ? 'Xét duyệt' : 'Chi tiết'}
-          </button>,
+          <div key="act" className="row-actions-inline">
+            <button type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
+              {isReview && t.status === 'pending' ? 'Xét duyệt' : 'Chi tiết'}
+            </button>
+            <RowMenu
+              items={[
+                { label: isReview && t.status === 'pending' ? 'Xét duyệt' : 'Xem chi tiết', onClick: () => onInspectTrack(t.id) },
+                ...(t.kind === 'Bài hát' && (t.audio || t.id.startsWith('t'))
+                  ? [{ label: 'Nghe thử', onClick: () => void playTrack(t.id, role) }]
+                  : []),
+                ...((role === 'editor' ||
+                  role === 'admin' ||
+                  (role === 'publisher' && t.publisher === activePublisherId) ||
+                  (role === 'artist' &&
+                    t.artist === activeArtistId &&
+                    !t.publisher &&
+                    (!t.submittedByUid || !activeUserId || t.submittedByUid === activeUserId)))
+                  ? [{ label: 'Chỉnh sửa', onClick: () => onEditTrack(t.id) }]
+                  : []),
+              ]}
+            />
+          </div>,
         ])}
       />
     </>

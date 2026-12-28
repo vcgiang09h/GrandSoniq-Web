@@ -34,12 +34,15 @@ export function OverviewPage({
   onEditPlaylist: (listId: string) => void;
   onOpenSpotlight: () => void;
 }) {
-  const { role, period, setPeriod, navigate, setFilter, openAccessModal } = useAuth();
+  const { role, period, setPeriod, navigate, setFilter, openAccessModal, activeArtistId, activePublisherId } = useAuth();
   const { data, artistName, companyName, visibleLists, currentProfile, effectiveQualityLabel } = useDemoStore();
 
   const myTracks = useMemo(
-    () => data.tracks.filter((t) => (role === 'artist' ? t.artist === 'a0' : role === 'publisher' ? t.publisher === 'p0' : true)),
-    [data.tracks, role]
+    () =>
+      data.tracks.filter((t) =>
+        role === 'artist' ? t.artist === activeArtistId : role === 'publisher' ? t.publisher === activePublisherId : true
+      ),
+    [activeArtistId, activePublisherId, data.tracks, role]
   );
 
   const handleFilterRelease = (status: string) => {
@@ -188,7 +191,13 @@ export function OverviewPage({
   }
 
   if (role === 'artist') {
-    const person = data.artists[0];
+    const person = data.artists.find((a) => a.id === activeArtistId) || data.artists[0] || {
+      id: activeArtistId,
+      name: currentProfile(role).name,
+      photo: 0,
+      bio: 'Cập nhật giới thiệu và ảnh đại diện.',
+      verified: false,
+    };
     const list = [...myTracks].sort((a, b) => b.created - a.created);
     return (
       <>
@@ -214,7 +223,7 @@ export function OverviewPage({
             title={person.name}
             description={person.bio || 'Cập nhật giới thiệu và ảnh đại diện.'}
             controls={
-              <button type="button" className="btn" onClick={() => onEditArtist('a0')}>
+              <button type="button" className="btn" onClick={() => onEditArtist(person.id)}>
                 <Icon name="edit" />
                 Chỉnh hồ sơ
               </button>
@@ -222,7 +231,14 @@ export function OverviewPage({
           />
           <PerformanceChart role={role} period={period} />
         </div>
-        <ReleaseStrip title="Bản phát hành" items={list} targetPage="releases" onNavigate={(p) => navigate(p)} onInspect={onInspectTrack} />
+        <ReleaseStrip title="Bản phát hành của tôi" items={list} targetPage="releases" onNavigate={(p) => navigate(p)} onInspect={onInspectTrack} />
+        <ReleaseStrip
+          title="Khám phá kho nhạc"
+          items={data.tracks.filter((t) => t.status === 'approved' && t.kind === 'Bài hát').slice(0, 10)}
+          targetPage="top"
+          onNavigate={(p) => navigate(p)}
+          onInspect={onInspectTrack}
+        />
         <SectionBlock
           title="Lượt nghe nổi bật"
           action={

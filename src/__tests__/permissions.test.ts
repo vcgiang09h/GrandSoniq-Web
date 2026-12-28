@@ -22,8 +22,14 @@ describe('permissions & RBAC matrix', () => {
     ]);
     for (const role of ROLE_KEYS) {
       expect(NAVIGATION[role].length).toBeGreaterThan(0);
-      expect(allowedPagesForRole(role)).toContain('top');
     }
+    expect(allowedPagesForRole('guest')).toContain('top');
+    expect(allowedPagesForRole('free')).toContain('top');
+    expect(allowedPagesForRole('premium')).toContain('top');
+    expect(allowedPagesForRole('artist')).toContain('top');
+    expect(allowedPagesForRole('publisher')).not.toContain('top');
+    expect(allowedPagesForRole('admin')).not.toContain('top');
+    expect(allowedPagesForRole('locked')).not.toContain('top');
   });
 
   it('enforces tier computation and lock status in accessSummary', () => {
@@ -34,7 +40,20 @@ describe('permissions & RBAC matrix', () => {
     expect(accessSummary('expired').isExpired).toBe(true);
     expect(accessSummary('locked').isLocked).toBe(true);
     expect(accessSummary('artist').effectiveTier).toBe('premium');
+    expect(accessSummary('artist').workspaceMode).toBe('ARTIST');
+    expect(accessSummary('artist').isRestrictedFriendsLiveJam).toBe(true);
+    expect(accessSummary('publisher').effectiveTier).toBe('premium');
+    expect(accessSummary('publisher').workspaceMode).toBe('PUBLISHER');
+    expect(accessSummary('publisher').isRestrictedDiscoveryLibrary).toBe(true);
+    expect(accessSummary('editor').effectiveTier).toBe('premium');
+    expect(accessSummary('editor').workspaceMode).toBe('EDITOR');
+    expect(accessSummary('editor').isRestrictedSocial).toBe(true);
+    expect(accessSummary('editor').isRestrictedFriendsLiveJam).toBe(true);
     expect(accessSummary('admin').isAdminOnly).toBe(true);
+    expect(accessSummary('admin').workspaceMode).toBe('ADMIN');
+    expect(accessSummary('admin').isRestrictedSocial).toBe(true);
+    expect(accessSummary('admin').isRestrictedFriendsLiveJam).toBe(true);
+    expect(accessSummary('admin').isRestrictedDiscoveryLibrary).toBe(true);
   });
 
   it('denies all actions for locked accounts', () => {
@@ -46,9 +65,22 @@ describe('permissions & RBAC matrix', () => {
     }
   });
 
-  it('gates role-specific operations properly', () => {
+  it('gates role-specific operations properly across all 8 roles', () => {
     expect(checkPerm('STREAM_PREVIEW_30S', 'guest').ok).toBe(true);
     expect(checkPerm('STREAM_FULL_TRACK', 'guest').ok).toBe(false);
+    expect(checkPerm('STREAM_HIGH_QUALITY', 'free').ok).toBe(false);
+    expect(checkPerm('STREAM_LOSSLESS', 'premium').ok).toBe(true);
+    expect(checkPerm('BROWSE_CATALOG', 'admin').ok).toBe(false);
+    expect(checkPerm('STREAM_PREVIEW_30S', 'admin').ok).toBe(false);
+    expect(checkPerm('STREAM_FULL_TRACK', 'admin').ok).toBe(false);
+    expect(checkPerm('STREAM_LOSSLESS', 'artist').ok).toBe(true);
+    expect(checkPerm('JOIN_LIVE_JAM', 'artist').ok).toBe(false);
+    expect(checkPerm('JOIN_LIVE_JAM', 'editor').ok).toBe(false);
+    expect(checkPerm('SOCIAL_INTERACT', 'editor').ok).toBe(false);
+    expect(checkPerm('SOCIAL_INTERACT', 'publisher').ok).toBe(true);
+    expect(checkPerm('MANAGE_PERSONAL_LIBRARY', 'artist').ok).toBe(false);
+    expect(checkPerm('MANAGE_PERSONAL_LIBRARY', 'publisher').ok).toBe(false);
+    expect(checkPerm('MANAGE_PERSONAL_LIBRARY', 'editor').ok).toBe(false);
     expect(checkPerm('CREATE_LIVE_JAM', 'free').ok).toBe(false);
     expect(checkPerm('CREATE_LIVE_JAM', 'premium').ok).toBe(true);
     expect(checkPerm('CREATE_LIVE_JAM', 'admin').ok).toBe(false);

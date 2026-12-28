@@ -40,7 +40,8 @@ export type TrackKind = 'Bài hát' | 'Album';
 
 export interface TrackCredit {
   artistId: string;
-  role: 'main' | 'producer' | 'featured';
+  role: 'main' | 'featured' | 'composer' | 'producer';
+  position?: number;
 }
 
 export interface AudioTiers {
@@ -49,20 +50,33 @@ export interface AudioTiers {
   lossless: boolean;
 }
 
+export interface AudioTierUrls {
+  normal?: string;
+  high?: string;
+  lossless?: string;
+}
+
 export interface Track {
   id: string;
   name: string;
   artist: string;
+  artistName?: string;
   art: number;
   publisher: string;
+  publisherName?: string;
   plays: number;
   genreId?: string;
   genre: string;
   isPremium?: boolean;
   credits?: TrackCredit[];
   audioTiers?: AudioTiers;
+  audioUrls?: AudioTierUrls;
   hasCanvas?: boolean;
   hasLyrics?: boolean;
+  canvasUrl?: string;
+  mvUrl?: string;
+  lyrics?: string;
+  submittedByUid?: string;
   kind: TrackKind;
   songs: string[];
   status: TrackStatus;
@@ -91,6 +105,7 @@ export interface Company {
   rep: string;
   active: boolean;
   verified?: boolean;
+  logoUrl?: string | null;
 }
 
 export interface Genre {
@@ -279,7 +294,7 @@ export interface AccessSummary {
   isLocked: boolean;
   isExpired: boolean;
   isExempt: boolean;
-  workspaceMode: 'ADMIN' | 'EDITOR' | 'PUBLISHER' | 'LISTENER';
+  workspaceMode: 'ADMIN' | 'EDITOR' | 'PUBLISHER' | 'ARTIST' | 'LISTENER';
   isAdminOnly: boolean;
   isRestrictedSocial: boolean;
   isRestrictedFriendsLiveJam: boolean;

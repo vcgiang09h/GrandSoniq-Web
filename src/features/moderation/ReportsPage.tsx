@@ -2,15 +2,16 @@ import { useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
 import { DataTable, FilterTabs } from '@/components/DataTable';
 import { DialogModal, InfoList } from '@/components/DialogModal';
+import { RowMenu } from '@/components/RowMenu';
 import { PageHeader, StatusTag } from '@/components/StatusTag';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { STATE_LABELS } from '@/lib/format';
 import type { ReportRecord } from '@/lib/types';
 
-export function ReportsPage() {
+export function ReportsPage({ onInspectTrack }: { onInspectTrack?: (trackId: string) => void }) {
   const { role, filter, setFilter } = useAuth();
-  const { data, mutate, visibleLists } = useDemoStore();
+  const { data, resolveReport } = useDemoStore();
   const { currentSongId, stopPlayer } = useAudio();
 
   const [selected, setSelected] = useState<ReportRecord | null>(null);
@@ -35,36 +36,7 @@ export function ReportsPage() {
       setError('Hãy nhập đầy đủ nội dung bắt buộc.');
       return;
     }
-    const nextSpot = visibleLists().find((x) => x.enabled && x.id !== selected.target)?.id;
-    mutate(
-      (prev) => ({
-        ...prev,
-        reports: prev.reports.map((r) =>
-          r.id === selected.id
-            ? { ...r, status: result, note: trimmed, hidden: result === 'resolved' && r.kind === 'Bình luận' }
-            : r
-        ),
-        tracks:
-          result === 'resolved' && selected.target
-            ? prev.tracks.map((t) => (t.id === selected.target ? { ...t, status: 'removed', note: trimmed } : t))
-            : prev.tracks,
-        lists:
-          result === 'resolved' && selected.target
-            ? prev.lists.map((l) => (l.id === selected.target ? { ...l, removed: true } : l))
-            : prev.lists,
-        spotlight:
-          result === 'resolved' && prev.spotlight === selected.target && nextSpot ? nextSpot : prev.spotlight,
-      }),
-      {
-        toast: 'Đã xử lý báo cáo.',
-        audit: {
-          role,
-          what: result === 'resolved' ? 'Gỡ nội dung' : 'Bỏ qua báo cáo',
-          target: selected.name,
-          note: trimmed,
-        },
-      }
-    );
+    resolveReport(selected.id, result, trimmed, role);
     if (result === 'resolved' && selected.target && currentSongId === selected.target) {
       stopPlayer();
     }
@@ -95,19 +67,37 @@ export function ReportsPage() {
         rows={rows.map((r) => [
           <span key={r.id}>
             <b>{r.name}</b>
-            <small className="sub">{r.id}</small>
+            {role === 'admin' ? <small className="sub">{r.id}</small> : null}
           </span>,
           r.kind,
           <StatusTag key="st" code={r.status} />,
-          <button key="act" type="button" className="btn small" onClick={() => openReport(r)}>
-            {r.status === 'open' ? 'Xử lý' : 'Chi tiết'}
-          </button>,
+          <div key="act" className="row-actions-inline">
+            <button type="button" className="btn small" onClick={() => openReport(r)}>
+              {r.status === 'open' ? 'Xử lý' : 'Chi tiết'}
+            </button>
+            <RowMenu
+              items={[
+                { label: r.status === 'open' ? 'Xử lý báo cáo' : 'Xem chi tiết', onClick: () => openReport(r) },
+                ...(r.target && onInspectTrack
+                  ? [{ label: 'Xem nội dung liên quan', onClick: () => onInspectTrack(r.target!) }]
+                  : []),
+              ]}
+            />
+          </div>,
         ])}
       />
 
       <DialogModal
         open={!!selected}
-        title={selected ? (selected.status === 'open' ? `Báo cáo ${selected.id}` : selected.id) : ''}
+        title={
+          selected
+            ? role === 'admin'
+              ? selected.status === 'open'
+                ? `Báo cáo ${selected.id}`
+                : selected.id
+              : selected.name
+            : ''
+        }
         onClose={() => setSelected(null)}
       >
         {selected ? (
