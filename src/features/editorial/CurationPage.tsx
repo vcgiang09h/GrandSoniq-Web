@@ -5,7 +5,9 @@ import { FilterTabs } from '@/components/DataTable';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { EmptyState, PageHeader } from '@/components/StatusTag';
+import { CLOUDINARY_FOLDERS } from '@/lib/cloudinary';
 import { uid } from '@/lib/format';
+import type { DetailTarget } from '@/features/detail/types';
 import type { EditorialList, Track } from '@/lib/types';
 import { useDemoStore } from '@/lib/useDemoStore';
 
@@ -47,7 +49,7 @@ export function PlaylistEditModal({ list, onClose }: { list: EditorialList | nul
         const bitmap = await createImageBitmap(coverFile);
         bitmap.close();
         nextCover = uid();
-        const remoteUrls = await saveFiles([[nextCover, coverFile]]);
+        const remoteUrls = await saveFiles([[nextCover, coverFile]], CLOUDINARY_FOLDERS.playlistCovers);
         nextCover = remoteUrls.get(nextCover) ?? nextCover;
       }
       saveEditorialList(list.id, { name: tn, enabled, art: artIndex, cover: nextCover }, role);
@@ -161,9 +163,11 @@ export function SpotlightModal({ open, onClose }: { open: boolean; onClose: () =
 export function CurationPage({
   onEditPlaylist,
   onOpenSpotlight,
+  onOpenDetail,
 }: {
   onEditPlaylist: (id: string) => void;
   onOpenSpotlight: () => void;
+  onOpenDetail?: (target: DetailTarget) => void;
 }) {
   const { role, curationTab, setCurationTab } = useAuth();
   const {
@@ -254,7 +258,17 @@ export function CurationPage({
             <small>{i + 1}</small>
             <Artwork item={item} />
             <div className="grow">
-              <strong>{item.name}</strong>
+              {onOpenDetail ? (
+                <button
+                  type="button"
+                  className="cut title-link"
+                  onClick={() => onOpenDetail({ type: isLists ? 'playlist' : 'song', id: item.id })}
+                >
+                  {item.name}
+                </button>
+              ) : (
+                <strong>{item.name}</strong>
+              )}
               <span className="sub">
                 {isLists
                   ? item.id === data.spotlight

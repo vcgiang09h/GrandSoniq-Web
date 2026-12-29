@@ -16,6 +16,7 @@ export function RowMenu({
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -28,11 +29,16 @@ export function RowMenu({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const onClose = () => setOpen(false);
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onClose, true);
+    window.addEventListener('resize', onClose);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onClose, true);
+      window.removeEventListener('resize', onClose);
     };
   }, [open]);
 
@@ -50,13 +56,20 @@ export function RowMenu({
         title={label}
         onClick={(e) => {
           e.stopPropagation();
+          if (!open && wrapRef.current) {
+            const rect = wrapRef.current.getBoundingClientRect();
+            const estMenuHeight = visibleItems.length * 40 + 24;
+            const spaceBelow = window.innerHeight - rect.bottom - 96;
+            const spaceAbove = rect.top - 96;
+            setOpenUp(spaceBelow < estMenuHeight && spaceAbove > spaceBelow);
+          }
           setOpen((v) => !v);
         }}
       >
         <MoreVertical size={16} strokeWidth={2} />
       </button>
       {open ? (
-        <div className="row-menu-pop" role="menu">
+        <div className={`row-menu-pop ${openUp ? 'open-up' : ''}`.trim()} role="menu">
           {visibleItems.map((item, idx) => (
             <button
               key={`${item.label}-${idx}`}

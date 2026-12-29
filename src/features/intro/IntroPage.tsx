@@ -6,40 +6,13 @@ import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { formatDate, formatTime, norm } from '@/lib/format';
 import type { Track } from '@/lib/types';
+import { IntroDetailPage } from '@/features/intro/IntroDetailPage';
 import { IntroFooter } from '@/features/intro/IntroFooter';
-import { MusicProfileModal } from '@/features/intro/MusicProfileModal';
 import { WaveDeck } from '@/features/intro/WaveDeck';
 
-const BANNERS = [
-  {
-    lines: ['Nhạc mới.', 'Gương mặt mới.'],
-    copy: 'Khám phá những giọng ca mới qua các bản thu đang thịnh hành trên GrandSoniq.',
-    song: 't1',
-    action: 'sample' as const,
-    label: 'Nghe ngay',
-  },
-  {
-    lines: ['Indie Việt.', 'Màu sắc riêng.'],
-    copy: 'Từ Hải Nam đến Mai Lâm, mỗi giọng hát mang đến một góc nhìn khác về indie pop Việt.',
-    song: 't0',
-    action: 'sample' as const,
-    label: 'Nghe ngay',
-  },
-  {
-    lines: ['Phố lên đèn.', 'Nhạc lên tiếng.'],
-    copy: 'Một chút R&B, một chút điện tử cho chuyến xe cuối ngày qua những con phố còn thức.',
-    song: 't2',
-    action: 'intro-jump' as const,
-    label: 'Khám phá playlist',
-  },
-];
-
-const MIX_NOTES: Record<string, [string, string[]]> = {
-  l0: ['Acoustic nhẹ và pop trong trẻo cho một buổi sáng mở cửa đón gió.', ['t4', 't1', 't6', 't5']],
-  l1: ['Những màu giọng riêng của indie Việt, từ Hải Nam đến Mai Lâm.', ['t0', 't5', 't7', 't4']],
-  l2: ['R&B và nhạc điện tử theo bạn qua thành phố sau nửa đêm.', ['t2', 't3', 't7', 't0']],
-  l3: ['Những bản pop bắt tai để hát theo trên đường về.', ['t1', 't6', 't5', 't0']],
-  l4: ['Những khúc hát dịu dàng cho cuối năm và những cuộc hẹn cũ.', ['t7', 't4', 't6', 't2']],
+const DEFAULT_HERO_COPY = {
+  lines: ['GrandSoniq.', 'Âm nhạc nguyên bản.'],
+  copy: 'Khám phá bài hát, nghệ sĩ và playlist trực tiếp từ hệ thống GrandSoniq.',
 };
 
 export function IntroPage() {
@@ -54,7 +27,8 @@ export function IntroPage() {
   const [listMode, setListMode] = useState<'trending' | 'latest'>('trending');
   const [expanded, setExpanded] = useState(false);
   const [activeMixId, setActiveMixId] = useState<string>(data.spotlight);
-  const [profileKey, setProfileKey] = useState<string | null>(null);
+  const [profileStack, setProfileStack] = useState<string[]>([]);
+  const activeProfileKey = profileStack.length ? profileStack[profileStack.length - 1] : null;
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
   const [showNavArrows, setShowNavArrows] = useState(false);
@@ -82,9 +56,8 @@ export function IntroPage() {
       }
       const listItem = publicPlaylists.find((l) => l.id === id);
       if (!listItem) return [];
-      const ids = listItem.songs || MIX_NOTES[id]?.[1] || [];
-      const matched = ids.map((sid) => songs.find((song) => song.id === sid)).filter((s): s is Track => !!s);
-      return matched.length ? matched : songs.slice(0, 4);
+      const ids = listItem.songs || [];
+      return ids.map((sid) => songs.find((song) => song.id === sid)).filter((s): s is Track => !!s);
     },
     [data.tracks, publicPlaylists, songs]
   );
@@ -129,14 +102,48 @@ export function IntroPage() {
     };
   }, [matchingSongs, updateRecordEdges]);
 
+  const banners = useMemo(() => {
+    const active = data.banners.filter((b) => b.active);
+    if (active.length > 0) {
+      return active.map((b) => ({
+        lines: [b.title, ''] as [string, string],
+        copy: b.subtitle || DEFAULT_HERO_COPY.copy,
+        song: b.targetType === 'song' ? b.targetId : '',
+        action: b.targetType === 'playlist' ? ('intro-jump' as const) : ('sample' as const),
+        label: b.targetType === 'playlist' ? 'Khám phá playlist' : 'Nghe ngay',
+      }));
+    }
+    const topSongs = [...songs].sort((a, b) => b.plays - a.plays).slice(0, 3);
+    if (topSongs.length > 0) {
+      return topSongs.map((s) => ({
+        lines: [s.name, artistName(s)] as [string, string],
+        copy: `${s.genre || 'Âm nhạc'} · Phát hành trên GrandSoniq.`,
+        song: s.id,
+        action: 'sample' as const,
+        label: 'Nghe ngay',
+      }));
+    }
+    return [
+      {
+        lines: DEFAULT_HERO_COPY.lines as [string, string],
+        copy: DEFAULT_HERO_COPY.copy,
+        song: '',
+        action: 'intro-jump' as const,
+        label: 'Khám phá',
+      },
+    ];
+  }, [artistName, data.banners, songs]);
+
+  const safeSlide = banners.length ? slide % banners.length : 0;
+
   useEffect(() => {
-    if (!rotate) return;
+    if (!rotate || banners.length <= 1) return;
     const timer = window.setInterval(() => {
       if (document.hidden || accessModalOpen || introPlaying || pointerDownRef.current || window.scrollY > 400) return;
-      setSlide((s) => (s + 1) % BANNERS.length);
+      setSlide((s) => (s + 1) % banners.length);
     }, 11000);
     return () => window.clearInterval(timer);
-  }, [accessModalOpen, introPlaying, rotate]);
+  }, [accessModalOpen, banners.length, introPlaying, rotate]);
 
   const jumpTo = useCallback((id: string) => {
     if (id === 'intro-top') {
@@ -149,7 +156,7 @@ export function IntroPage() {
 
   const chooseSlide = (index: number) => {
     setRotate(false);
-    setSlide((index + BANNERS.length) % BANNERS.length);
+    setSlide((index + banners.length) % Math.max(banners.length, 1));
   };
 
   const resetLookup = () => {
@@ -159,8 +166,49 @@ export function IntroPage() {
     lookupRef.current?.focus({ preventScroll: true });
   };
 
-  const currentBanner = BANNERS[slide];
-  const bannerSong = songs.find((t) => t.id === currentBanner.song) || songs[0];
+  const openProfile = useCallback((key: string) => {
+    setProfileStack((prev) => (prev[prev.length - 1] === key ? prev : [...prev, key]));
+    window.scrollTo({ top: 0, behavior: scrollType() });
+  }, []);
+
+  const goBackProfile = useCallback(() => {
+    setProfileStack((prev) => prev.slice(0, -1));
+    window.scrollTo({ top: 0, behavior: scrollType() });
+  }, []);
+
+  const leaveProfileAndJump = useCallback(
+    (id: string) => {
+      setProfileStack([]);
+      window.setTimeout(() => jumpTo(id), 0);
+    },
+    [jumpTo]
+  );
+
+  const handleBrowseModeFromDetail = useCallback((mode: 'trending' | 'latest') => {
+    setProfileStack([]);
+    setListMode(mode);
+    setExpanded(false);
+    setGenreFilter('');
+    setLookup('');
+    window.setTimeout(() => {
+      document.getElementById('browse')?.scrollIntoView({ behavior: scrollType() });
+    }, 0);
+  }, []);
+
+  const handleBrowseGenreFromDetail = useCallback((genre: string) => {
+    setProfileStack([]);
+    setListMode('trending');
+    setExpanded(false);
+    setGenreFilter(genre);
+    setLookup(genre);
+    window.setTimeout(() => {
+      document.getElementById('browse')?.scrollIntoView({ behavior: scrollType() });
+    }, 0);
+  }, []);
+
+  const currentBanner = banners[safeSlide] || banners[0];
+  const bannerSong =
+    (currentBanner.song ? songs.find((t) => t.id === currentBanner.song) : undefined) || songs[0];
   const isTour = currentBanner.action === 'intro-jump' && publicPlaylists.length > 0;
   const bannerActionType = isTour || !bannerSong ? 'intro-jump' : 'sample';
   const bannerBtnLabel = isTour ? currentBanner.label : bannerSong ? 'Nghe ngay' : 'Khám phá';
@@ -170,6 +218,36 @@ export function IntroPage() {
   const mixKey = activeMix ? 'list/' + activeMix.id : '';
   const mixSongs = activeMix ? selectionTracks(mixKey) : [];
   const mixPlaying = mixKey !== '' && introContext === mixKey && introPlaying;
+
+  if (activeProfileKey) {
+    return (
+      <div
+        id="intro"
+        ref={introRef}
+        role="region"
+        aria-label="Chi tiết"
+        tabIndex={-1}
+        className={`${introSongId ? 'has-deck' : ''} ${introPlaying ? 'is-playing' : ''}`.trim()}
+      >
+        <WaveDeck />
+        <IntroDetailPage
+          selectionKey={activeProfileKey}
+          songs={selectionTracks(activeProfileKey)}
+          albums={albums}
+          onBack={goBackProfile}
+          onOpenProfile={openProfile}
+          onGoHome={() => {
+            setProfileStack([]);
+            window.scrollTo({ top: 0, behavior: scrollType() });
+          }}
+          onJumpSection={leaveProfileAndJump}
+          onOpenLogin={() => openAccessModal()}
+          onBrowseMode={handleBrowseModeFromDetail}
+          onBrowseGenre={handleBrowseGenreFromDetail}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -205,8 +283,8 @@ export function IntroPage() {
           }
         }}
       >
-        {BANNERS.map((_, i) => (
-          <div key={i} className={`show-scene${i === slide ? ' active' : ''}`} aria-hidden="true" />
+        {banners.map((_, i) => (
+          <div key={i} className={`show-scene${i === safeSlide ? ' active' : ''}`} aria-hidden="true" />
         ))}
         <header className="intro-header">
           <a
@@ -258,9 +336,10 @@ export function IntroPage() {
           </nav>
         </header>
 
-        <div className="show-copy reveal" key={slide}>
+        <div className="show-copy reveal" key={safeSlide}>
           <h1 id="intro-title">
-            {currentBanner.lines[0]} <span>{currentBanner.lines[1]}</span>
+            {currentBanner.lines[0]}{' '}
+            {currentBanner.lines[1] ? <span>{currentBanner.lines[1]}</span> : null}
           </h1>
           <p>{currentBanner.copy}</p>
         </div>
@@ -314,13 +393,13 @@ export function IntroPage() {
             }
           }}
         >
-          {BANNERS.map((b, i) => (
+          {banners.map((b, i) => (
             <button
               key={i}
               type="button"
               className="dot"
-              aria-current={i === slide ? 'true' : 'false'}
-              aria-label={b.lines.join(' ')}
+              aria-current={i === safeSlide ? 'true' : 'false'}
+              aria-label={b.lines.filter(Boolean).join(' ')}
               onClick={() => chooseSlide(i)}
             />
           ))}
@@ -508,7 +587,7 @@ export function IntroPage() {
                   GrandSoniq
                 </div>
                 <h3>{activeMix.name}</h3>
-                <p>{MIX_NOTES[activeMix.id]?.[0] || mixSongs.map(artistName).join(' · ')}</p>
+                <p>{mixSongs.map(artistName).filter(Boolean).join(' · ') || 'Playlist chọn lọc trên GrandSoniq.'}</p>
                 <button
                   type="button"
                   className="pill play-set"
@@ -574,7 +653,7 @@ export function IntroPage() {
           <h2 id="performers-heading">Nghệ sĩ nổi bật</h2>
           <div className="performer-list">
             {performers.map((a) => (
-              <button key={a.id} type="button" className="performer" onClick={() => setProfileKey('artist/' + a.id)}>
+              <button key={a.id} type="button" className="performer" onClick={() => openProfile('artist/' + a.id)}>
                 <Artwork item={a} />
                 <strong className="cut">{a.name}</strong>
               </button>
@@ -588,7 +667,7 @@ export function IntroPage() {
           <h2 id="albums-heading">Album mới phát hành</h2>
           <div className="album-list">
             {albums.map((a) => (
-              <button key={a.id} type="button" className="new-album" onClick={() => setProfileKey('album/' + a.id)}>
+              <button key={a.id} type="button" className="new-album" onClick={() => openProfile('album/' + a.id)}>
                 <Artwork item={a} />
                 <strong className="cut">{a.name}</strong>
                 <small className="cut">{artistName(a)}</small>
@@ -614,12 +693,6 @@ export function IntroPage() {
           setLookup(genre);
           document.getElementById('browse')?.scrollIntoView({ behavior: scrollType() });
         }}
-      />
-
-      <MusicProfileModal
-        selectionKey={profileKey}
-        songs={profileKey ? selectionTracks(profileKey) : []}
-        onClose={() => setProfileKey(null)}
       />
     </div>
   );

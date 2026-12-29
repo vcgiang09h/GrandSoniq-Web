@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { getInitials } from '@/lib/format';
 import { isRealImageUrl } from '@/lib/repositories/converters';
@@ -30,18 +31,7 @@ export function Artwork({ item, className = '' }: { item: ArtworkSource; classNa
     : undefined;
 
   if (isFace) {
-    if (!resolvedSrc) {
-      return <InitialAvatar name={item.name || 'A'} size={40} className={className} />;
-    }
-    return (
-      <span
-        aria-hidden="true"
-        className={`art face ${className}`.trim()}
-        style={{ backgroundColor: 'var(--art-bg, #303b32)' }}
-      >
-        <img alt="" src={resolvedSrc} />
-      </span>
-    );
+    return <InitialAvatar name={item.name || 'A'} src={resolvedSrc} size={40} className={className} />;
   }
 
   const i = item.art ?? 0;
@@ -67,13 +57,35 @@ export function Artwork({ item, className = '' }: { item: ArtworkSource; classNa
 
 export function InitialAvatar({
   name,
+  src,
   size = 40,
   className = '',
 }: {
   name: string;
+  src?: string | null;
   size?: number;
   className?: string;
 }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const validSrc = src && isRealImageUrl(src) && failedSrc !== src ? src : undefined;
+
+  if (validSrc) {
+    return (
+      <span
+        className={`avatar-init has-img ${className}`.trim()}
+        style={{ ['--size' as string]: `${size}px` }}
+        aria-hidden="true"
+      >
+        <img
+          src={validSrc}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setFailedSrc(validSrc)}
+        />
+      </span>
+    );
+  }
+
   return (
     <span
       className={`avatar-init ${className}`.trim()}

@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { Artwork } from '@/components/Artwork';
-import { DataTable } from '@/components/DataTable';
+import { InitialAvatar } from '@/components/Artwork';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { EmptyState, PageHeader, SectionBlock } from '@/components/StatusTag';
-import { useAudio } from '@/lib/useAudio';
+import { TrackListTable } from '@/components/TrackListTable';
 import { useDemoStore } from '@/lib/useDemoStore';
+import type { DetailTarget } from '@/features/detail/types';
 import type { PlaylistAccess, UserPlaylist } from '@/lib/types';
 
 const ACCESS_LABELS: Record<PlaylistAccess, string> = {
@@ -16,10 +16,15 @@ const ACCESS_LABELS: Record<PlaylistAccess, string> = {
   collab: 'Cộng tác',
 };
 
-export function LibraryPage() {
+export function LibraryPage({
+  onInspectTrack,
+  onOpenDetail,
+}: {
+  onInspectTrack?: (trackId: string) => void;
+  onOpenDetail?: (target: DetailTarget) => void;
+}) {
   const { role } = useAuth();
-  const { data, artistName, createUserPlaylist, updateUserPlaylist, toggleFavorite } = useDemoStore();
-  const { playTrack } = useAudio();
+  const { data, createUserPlaylist, updateUserPlaylist, toggleFollowArtist, toggleFollowPublisher } = useDemoStore();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<UserPlaylist | null>(null);
@@ -37,6 +42,8 @@ export function LibraryPage() {
   }
 
   const favSongs = data.tracks.filter((t) => data.favorites.includes(t.id) && t.status === 'approved');
+  const followedArtists = data.artists.filter((a) => (data.followingArtistIds ?? []).includes(a.id));
+  const followedPublishers = data.companies.filter((c) => (data.followingPublisherIds ?? []).includes(c.id));
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,6 +101,15 @@ export function LibraryPage() {
                 {ACCESS_LABELS[pl.access] || 'Riêng tư'} · {pl.songs.length} bài hát
               </small>
               <div className="tools">
+                {onOpenDetail ? (
+                  <button
+                    type="button"
+                    className="btn small primary"
+                    onClick={() => onOpenDetail({ type: 'playlist', id: pl.id })}
+                  >
+                    Xem playlist
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn small"
@@ -113,34 +129,77 @@ export function LibraryPage() {
       </SectionBlock>
 
       <SectionBlock title={`Bài hát yêu thích (${favSongs.length})`}>
-        {favSongs.length ? (
-          <DataTable
-            columns={[
-              { label: 'Bài hát', width: 48 },
-              { label: 'Nghệ sĩ', width: 24, cls: 'medium' },
-              { label: 'Thao tác', width: 28 },
-            ]}
-            rows={favSongs.map((t) => [
-              <button key={t.id} type="button" className="song-info" onClick={() => void playTrack(t.id, role)}>
-                <Artwork item={t} />
-                <span className="grow">
-                  <b className="cut">{t.name}</b>
-                </span>
-              </button>,
-              artistName(t),
-              <div key="act" className="tools" style={{ justifyContent: 'flex-end' }}>
-                <button type="button" className="btn small" onClick={() => void playTrack(t.id, role)}>
-                  <Icon name="play" />
-                  Phát
+        <TrackListTable
+          tracks={favSongs}
+          onInspectTrack={onInspectTrack}
+          removeFavoriteOnly
+          emptyMessage="Chưa có bài hát yêu thích nào."
+        />
+      </SectionBlock>
+
+      <SectionBlock title={`Nghệ sĩ đang theo dõi (${followedArtists.length})`}>
+        {followedArtists.length ? (
+          <div className="pub-roster-grid">
+            {followedArtists.map((a) => (
+              <article key={a.id} className="pub-artist-card">
+                <button
+                  type="button"
+                  className="pub-artist-avatar"
+                  onClick={() => onOpenDetail?.({ type: 'artist', id: a.id })}
+                >
+                  <InitialAvatar name={a.name} src={a.cover} size={84} />
                 </button>
-                <button type="button" className="btn small" onClick={() => toggleFavorite(t.id, role)}>
-                  Bỏ thích
+                <div className="pub-artist-name-row">
+                  <button
+                    type="button"
+                    className="title-link cut"
+                    onClick={() => onOpenDetail?.({ type: 'artist', id: a.id })}
+                  >
+                    {a.name}
+                  </button>
+                </div>
+                <button type="button" className="btn small" onClick={() => toggleFollowArtist(a.id)}>
+                  Đang theo dõi
                 </button>
-              </div>,
-            ])}
-          />
+              </article>
+            ))}
+          </div>
         ) : (
-          <EmptyState message="Chưa có bài hát yêu thích nào." />
+          <EmptyState message="Bạn chưa theo dõi nghệ sĩ nào." />
+        )}
+      </SectionBlock>
+
+      <SectionBlock title={`Nhà phát hành đang theo dõi (${followedPublishers.length})`}>
+        {followedPublishers.length ? (
+          <div className="lib-grid">
+            {followedPublishers.map((c) => (
+              <article key={c.id} className="lib-card">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <InitialAvatar name={c.name} src={c.logoUrl} size={44} />
+                  <div className="grow">
+                    <h3>{c.name}</h3>
+                    <small>{c.rep || 'Nhà phát hành'}</small>
+                  </div>
+                </div>
+                <div className="tools">
+                  {onOpenDetail ? (
+                    <button
+                      type="button"
+                      className="btn small primary"
+                      onClick={() => onOpenDetail({ type: 'publisher', id: c.id })}
+                    >
+                      Xem chi tiết
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn small" onClick={() => toggleFollowPublisher(c.id)}>
+                    Đang theo dõi
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <EmptyState message="Bạn chưa theo dõi nhà phát hành nào." />
         )}
       </SectionBlock>
 

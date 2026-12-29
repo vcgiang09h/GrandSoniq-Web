@@ -14,7 +14,7 @@ main:focus { outline: none; }
 .dashboard { display: grid; grid-template-columns: minmax(0, 1.92fr) minmax(300px, 1fr); gap: clamp(18px, 2.05cqw, 36px); align-items: stretch; }
 .performance { position: relative; isolation: isolate; min-width: 0; overflow: hidden; border-radius: 14px; background: #151313; color: #fff; padding: clamp(22px, 2.55cqw, 39px); display: flex; flex-direction: column; justify-content: space-between; min-height: clamp(340px, 31.2cqw, 435px); }
 .performance:before, .performance:after { content: ""; position: absolute; inset: 0; z-index: -1; }
-.performance:before { background: var(--gig) 67% 10% / cover no-repeat; }
+.performance:before { background: var(--gig); }
 .performance:after { background: linear-gradient(90deg, #07080891, transparent 79%), linear-gradient(0deg, #0c0d0dea 0%, #0b0c0b94 28%, transparent 62%); box-shadow: inset 0 0 0 1px #ffffff12; border-radius: inherit; }
 .metric-title { font-size: .91rem; font-weight: 530; display: flex; align-items: center; gap: 9px; color: #efeff0; }
 .metric-title .icon { color: var(--lime); width: 19px; height: 19px; }
@@ -84,7 +84,7 @@ main:focus { outline: none; }
 .media-copy .btn { display: inline-flex; margin-top: 18px; }
 .media-hero .poster { position: absolute; width: 54%; right: 0; top: 50%; transform: translateY(-42%); --size: 54%; border-radius: 0; mask-image: linear-gradient(90deg, transparent, #000 29%); }
 .promo .back + .media-copy { max-width: 60%; }
-.promo { background: var(--city) center 49% / cover; }
+.promo { background: var(--city); }
 
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 23px 18px; }
 .card { min-width: 0; }
@@ -162,8 +162,8 @@ body:has(#console-app:not([hidden])) { background: #151615; scrollbar-color: #69
 #bar .role .icon { display: inline-block; width: 18px; height: 18px; }
 #bar .role[aria-pressed=true] { color: var(--lime); background: #ffffff0a; }
 #bar .role[aria-pressed=true] .icon:last-child { margin-left: auto; }
-#bar .account { display: block; border-radius: 50%; padding: 2px; box-shadow: 0 0 0 1px #ffffff52; }
-#bar .account .face { --size: 39px; }
+#bar .account { display: inline-grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; padding: 2px; box-shadow: 0 0 0 1px #ffffff52; overflow: hidden; }
+#bar .account .face, #bar .account .avatar-init { --size: 38px; width: 38px; height: 38px; }
 #bar .account:hover { box-shadow: 0 0 0 2px var(--lime); }
 
 #console-app #rail { position: fixed; top: 0; left: 0; width: var(--side); bottom: var(--dock); display: flex; flex-direction: column; padding: 0 clamp(14px, 1.2vw, 22px) 18px; overflow: auto; scrollbar-width: thin; scrollbar-color: #54635f transparent; border: none; background: linear-gradient(180deg, #223937 0%, #222c29 34%, #1e1f1f 84%); z-index: 24; gap: 0; }
@@ -232,8 +232,8 @@ body:has(#console-app:not([hidden])) { background: #151615; scrollbar-color: #69
 #console-app .ticks { font-size: .68rem; margin-top: 4px; }
 #console-app .metric-title { font-size: clamp(.85rem, 1.12cqw, 1.04rem); font-weight: 600; gap: 8px; }
 
-.studio-scene { background: linear-gradient(90deg, #080f10de, transparent 90%), var(--city) center 58% / cover; }
-.studio-scene.portrait-scene { background: linear-gradient(90deg, #111509de, transparent 90%), var(--concert) 58% 30% / cover; }
+.studio-scene { background: linear-gradient(90deg, #080f10de, transparent 90%), var(--city); border: 1px solid rgba(255, 255, 255, 0.08); }
+.studio-scene.portrait-scene { background: linear-gradient(90deg, #111509de, transparent 90%), var(--concert); border: 1px solid rgba(255, 255, 255, 0.08); }
 #console-app .dashboard h2 { font-size: clamp(1.79rem, 3.3cqw, 3.22rem); line-height: 1.12; letter-spacing: -.054em; font-weight: 730; margin: 10px 0 8px; overflow-wrap: anywhere; }
 .studio-scene > p:not(:first-child), #console-app .dashboard .media-copy p:not(.metric-title) { font-size: .88rem; color: #dedfdf; line-height: 1.5; }
 #console-app .studio-scene .btn, #console-app .media-hero .btn { margin-top: 21px; background: #ffffff2b; backdrop-filter: blur(10px); min-height: 35px; }
@@ -557,9 +557,13 @@ body.console-mode #toast, body:has(#console-app:not([hidden])) #toast { bottom: 
   background: var(--elevated, #232a26);
   border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-  z-index: 40;
+  z-index: 18;
   display: grid;
   gap: 2px;
+}
+.row-menu-pop.open-up {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 .row-menu-item {
   appearance: none;

@@ -39,11 +39,11 @@ export const useFirebaseEmulator = import.meta.env.VITE_USE_FIREBASE_EMULATOR ==
 
 /**
  * Cờ bật tầng dữ liệu Firestore thật ở runtime.
- * Mặc định `false` cho đến khi hoàn tất Firebase Auth (Bước 5) và Security Rules (Bước 6)
- * để tránh ghi/đọc lỗi lên project thật khi ứng dụng vẫn đang chạy chế độ chuyển vai trò demo.
+ * Khi đã cấu hình Firebase, luôn dùng dữ liệu trực tiếp từ Cloud Firestore
+ * (chỉ tắt khi đặt tường minh `VITE_ENABLE_FIRESTORE=false`).
  */
 export const isFirestoreStoreEnabled =
-  isFirebaseConfigured && import.meta.env.VITE_ENABLE_FIRESTORE === 'true';
+  isFirebaseConfigured && import.meta.env.VITE_ENABLE_FIRESTORE !== 'false';
 
 export const FIREBASE_RUNTIME_LABEL = isFirestoreStoreEnabled
   ? `Cloud Firestore · ${firebaseConfig.projectId}${useFirebaseEmulator ? ' (Emulator)' : ''}`

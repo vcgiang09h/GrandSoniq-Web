@@ -9,6 +9,14 @@ import type { AudioTierUrls, Track, TrackKind, TrackStatus } from '@/lib/types';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 
+type AudioTierKey = 'normal' | 'high' | 'lossless';
+
+const AUDIO_TIER_META: Array<{ key: AudioTierKey; label: string; hint: string }> = [
+  { key: 'normal', label: 'Chuẩn 128 kbps', hint: 'MP3 / M4A / OGG' },
+  { key: 'high', label: 'Cao 320 kbps', hint: 'MP3 / M4A / WAV' },
+  { key: 'lossless', label: 'Lossless (FLAC)', hint: 'FLAC / WAV' },
+];
+
 export function ReleaseFormModal({
   open,
   initialKind,
@@ -46,160 +54,93 @@ function ReleaseFormInner({
 
   const existing = editTrackId ? data.tracks.find((t) => t.id === editTrackId) : undefined;
   const isStaffMod = role === 'editor' || role === 'admin';
-  const draftKey = `grandsoniq_release_draft_${activeUserId || role}`;
 
-  const [savedDraft] = useState<Record<string, unknown> | null>(() => {
-    if (existing) return null;
-    try {
-      const raw = localStorage.getItem(draftKey);
-      return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    } catch {
-      return null;
-    }
-  });
-  const [restoredDraft, setRestoredDraft] = useState(Boolean(savedDraft && savedDraft.name));
-
-  const [kind, setKind] = useState<TrackKind | ''>(
-    existing?.kind || initialKind || (savedDraft?.kind === 'Album' || savedDraft?.kind === 'Bài hát' ? savedDraft.kind : '')
-  );
-  const [name, setName] = useState(existing?.name || (typeof savedDraft?.name === 'string' ? savedDraft.name : ''));
-  const [artist, setArtist] = useState(existing?.artist || (typeof savedDraft?.artist === 'string' && savedDraft.artist ? savedDraft.artist : activeArtistId));
-  const [genreId, setGenreId] = useState(existing?.genreId || (typeof savedDraft?.genreId === 'string' && savedDraft.genreId ? savedDraft.genreId : data.genres[0]?.id || 'vpop'));
-  const [genre, setGenre] = useState(existing?.genre || (typeof savedDraft?.genre === 'string' && savedDraft.genre ? savedDraft.genre : data.genres[0]?.name || 'V-Pop'));
-  const [isPremium, setIsPremium] = useState(existing ? Boolean(existing.isPremium) : Boolean(savedDraft?.isPremium));
-  const [selectedSongs, setSelectedSongs] = useState<string[]>(
-    existing?.songs || (Array.isArray(savedDraft?.selectedSongs) ? savedDraft.selectedSongs.map(String) : [])
-  );
-  const [artIndex, setArtIndex] = useState(existing?.art ?? (typeof savedDraft?.artIndex === 'number' ? savedDraft.artIndex : 0));
+  const [kind, setKind] = useState<TrackKind | ''>(existing?.kind || initialKind || '');
+  const [name, setName] = useState(existing?.name || '');
+  const [artist, setArtist] = useState(existing?.artist || activeArtistId);
+  const [genreId, setGenreId] = useState(existing?.genreId || data.genres[0]?.id || 'vpop');
+  const [genre, setGenre] = useState(existing?.genre || data.genres[0]?.name || 'V-Pop');
+  const [isPremium, setIsPremium] = useState(existing ? Boolean(existing.isPremium) : false);
+  const [selectedSongs, setSelectedSongs] = useState<string[]>(existing?.songs || []);
+  const [artIndex, setArtIndex] = useState(existing?.art ?? 0);
   const [status, setStatus] = useState<TrackStatus>(
-    existing ? existing.status : isStaffMod ? 'approved' : (savedDraft?.status === 'pending' ? 'pending' : 'draft')
+    existing ? existing.status : isStaffMod ? 'approved' : 'draft'
   );
 
-  const [coverUrl, setCoverUrl] = useState(
-    existing?.cover && isRemoteMediaUrl(existing.cover)
-      ? existing.cover
-      : typeof savedDraft?.coverUrl === 'string'
-        ? savedDraft.coverUrl
-        : ''
+  // Ảnh bìa: giữ ảnh cũ từ Firestore hoặc thay bằng file tải lên trực tiếp
+  const [keptCover, setKeptCover] = useState<string>(
+    existing?.cover && isRemoteMediaUrl(existing.cover) ? existing.cover : ''
   );
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState('');
 
-  // Đồng bộ đầy đủ 3 mức chất lượng (`song_audio_tiers`: normal 128k / high 320k / lossless FLAC)
-  const initialNormal = existing?.audioUrls?.normal || (!existing && typeof savedDraft?.normalUrl === 'string' ? savedDraft.normalUrl : '');
+  // Âm thanh 3 mức chất lượng: CHỈ dùng file tải lên trực tiếp (hoặc giữ file đã lưu trên Firestore)
+  const initialNormal = existing?.audioUrls?.normal || '';
   const initialHigh =
     existing?.audioUrls?.high ||
     (!initialNormal && !existing?.audioUrls?.lossless && existing?.audio && isRemoteMediaUrl(existing.audio)
       ? existing.audio
-      : !existing && typeof savedDraft?.highUrl === 'string'
-        ? savedDraft.highUrl
-        : '');
-  const initialLossless = existing?.audioUrls?.lossless || (!existing && typeof savedDraft?.losslessUrl === 'string' ? savedDraft.losslessUrl : '');
+      : '');
+  const initialLossless = existing?.audioUrls?.lossless || '';
 
-  const [normalUrl, setNormalUrl] = useState(initialNormal);
-  const [highUrl, setHighUrl] = useState(initialHigh);
-  const [losslessUrl, setLosslessUrl] = useState(initialLossless);
-  const [uploadTier, setUploadTier] = useState<'normal' | 'high' | 'lossless'>('high');
-  const [audioFile, setAudioFile] = useState<File | null>(null);
-  const [audioPreview, setAudioPreview] = useState('');
+  const [keptAudio, setKeptAudio] = useState<Record<AudioTierKey, string>>({
+    normal: initialNormal,
+    high: initialHigh,
+    lossless: initialLossless,
+  });
+  const [audioFiles, setAudioFiles] = useState<Record<AudioTierKey, File | null>>({
+    normal: null,
+    high: null,
+    lossless: null,
+  });
+  const [audioPreviews, setAudioPreviews] = useState<Record<AudioTierKey, string>>({
+    normal: '',
+    high: '',
+    lossless: '',
+  });
   const [durationSec, setDurationSec] = useState<number>(
-    existing?.duration ? Math.round(existing.duration) : typeof savedDraft?.durationSec === 'number' ? savedDraft.durationSec : 0
+    existing?.duration ? Math.round(existing.duration) : 0
   );
 
-  const [canvasUrl, setCanvasUrl] = useState(existing?.canvasUrl || (!existing && typeof savedDraft?.canvasUrl === 'string' ? savedDraft.canvasUrl : ''));
+  // Video Canvas & MV đầy đủ: CHỈ dùng file video trực tiếp
+  const [keptCanvas, setKeptCanvas] = useState(existing?.canvasUrl || '');
   const [canvasFile, setCanvasFile] = useState<File | null>(null);
   const [canvasPreview, setCanvasPreview] = useState('');
 
-  const [mvUrl, setMvUrl] = useState(existing?.mvUrl || (!existing && typeof savedDraft?.mvUrl === 'string' ? savedDraft.mvUrl : ''));
-  const [lyrics, setLyrics] = useState(existing?.lyrics || (!existing && typeof savedDraft?.lyrics === 'string' ? savedDraft.lyrics : ''));
+  const [keptMv, setKeptMv] = useState(existing?.mvUrl || '');
+  const [mvFile, setMvFile] = useState<File | null>(null);
+  const [mvPreview, setMvPreview] = useState('');
+
+  // Lời bài hát: nhập trực tiếp hoặc nạp từ file .lrc / .txt
+  const [lyrics, setLyrics] = useState(existing?.lyrics || '');
+  const [lyricsFileName, setLyricsFileName] = useState('');
 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const previewsRef = useRef({
+    coverPreview: '',
+    canvasPreview: '',
+    mvPreview: '',
+    audioPreviews: { normal: '', high: '', lossless: '' } as Record<AudioTierKey, string>,
+  });
 
-  // Sticky draft auto-save vào localStorage khi tạo bản phát hành mới
   useEffect(() => {
-    if (existing) return;
-    const hasContent = Boolean(
-      name.trim() || normalUrl.trim() || highUrl.trim() || losslessUrl.trim() || canvasUrl.trim() || mvUrl.trim() || lyrics.trim() || coverUrl.trim() || selectedSongs.length
-    );
-    if (!hasContent) return;
-    try {
-      localStorage.setItem(
-        draftKey,
-        JSON.stringify({
-          kind,
-          name,
-          artist,
-          genreId,
-          genre,
-          isPremium,
-          selectedSongs,
-          artIndex,
-          status,
-          coverUrl,
-          normalUrl,
-          highUrl,
-          losslessUrl,
-          durationSec,
-          canvasUrl,
-          mvUrl,
-          lyrics,
-        })
-      );
-    } catch {
-      // Ignore storage quota / restriction
-    }
-  }, [
-    artIndex,
-    artist,
-    canvasUrl,
-    coverUrl,
-    draftKey,
-    durationSec,
-    existing,
-    genre,
-    genreId,
-    highUrl,
-    isPremium,
-    kind,
-    losslessUrl,
-    lyrics,
-    mvUrl,
-    name,
-    normalUrl,
-    selectedSongs,
-    status,
-  ]);
-
-  const clearDraft = () => {
-    try {
-      localStorage.removeItem(draftKey);
-    } catch {
-      // Ignore
-    }
-    setRestoredDraft(false);
-    setName('');
-    setNormalUrl('');
-    setHighUrl('');
-    setLosslessUrl('');
-    setCanvasUrl('');
-    setMvUrl('');
-    setLyrics('');
-    setCoverUrl('');
-    setSelectedSongs([]);
-    setDurationSec(0);
-    setIsPremium(false);
-  };
+    previewsRef.current = { coverPreview, canvasPreview, mvPreview, audioPreviews };
+  }, [audioPreviews, canvasPreview, coverPreview, mvPreview]);
 
   useEffect(() => {
     return () => {
-      if (coverPreview) URL.revokeObjectURL(coverPreview);
-      if (audioPreview) URL.revokeObjectURL(audioPreview);
-      if (canvasPreview) URL.revokeObjectURL(canvasPreview);
+      const p = previewsRef.current;
+      if (p.coverPreview) URL.revokeObjectURL(p.coverPreview);
+      if (p.canvasPreview) URL.revokeObjectURL(p.canvasPreview);
+      if (p.mvPreview) URL.revokeObjectURL(p.mvPreview);
+      if (p.audioPreviews.normal) URL.revokeObjectURL(p.audioPreviews.normal);
+      if (p.audioPreviews.high) URL.revokeObjectURL(p.audioPreviews.high);
+      if (p.audioPreviews.lossless) URL.revokeObjectURL(p.audioPreviews.lossless);
     };
-  }, [audioPreview, canvasPreview, coverPreview]);
+  }, []);
 
   if (!kind) {
     return (
@@ -230,12 +171,47 @@ function ReleaseFormInner({
       (!isArtist || t.artist === activeArtistId)
   );
 
-  const previewAudioSrc = audioPreview || highUrl.trim() || normalUrl.trim() || losslessUrl.trim();
+  const previewAudioSrc =
+    audioPreviews.high ||
+    audioPreviews.lossless ||
+    audioPreviews.normal ||
+    keptAudio.high ||
+    keptAudio.lossless ||
+    keptAudio.normal;
 
   const handleAudioMetadata = () => {
     const dur = audioRef.current?.duration;
     if (dur && Number.isFinite(dur) && dur > 0) {
       setDurationSec(Math.round(dur));
+    }
+  };
+
+  const handlePickAudioFile = (tier: AudioTierKey, file: File | null) => {
+    setAudioFiles((prev) => ({ ...prev, [tier]: file }));
+    setAudioPreviews((prev) => {
+      if (prev[tier]) URL.revokeObjectURL(prev[tier]);
+      return { ...prev, [tier]: file ? URL.createObjectURL(file) : '' };
+    });
+  };
+
+  const handleClearAudio = (tier: AudioTierKey) => {
+    handlePickAudioFile(tier, null);
+    setKeptAudio((prev) => ({ ...prev, [tier]: '' }));
+  };
+
+  const handlePickLyricsFile = async (file: File | null) => {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Chọn tệp lời bài hát (.lrc hoặc .txt) dưới 2 MB.');
+      return;
+    }
+    try {
+      const content = await file.text();
+      setLyrics(content);
+      setLyricsFileName(file.name);
+      setError('');
+    } catch {
+      setError('Không thể đọc tệp lời bài hát.');
     }
   };
 
@@ -256,79 +232,94 @@ function ReleaseFormInner({
       }
 
       const files: Array<[string, File]> = [];
-      let nextCover: string | null = coverUrl.trim()
-        ? coverUrl.trim()
-        : existing && artIndex === existing.art
-          ? (existing.cover ?? null)
-          : null;
-
-      let nextNormal = normalUrl.trim() || undefined;
-      let nextHigh = highUrl.trim() || undefined;
-      let nextLossless = losslessUrl.trim() || undefined;
+      let nextCover: string | null = keptCover || null;
+      const nextAudioKeys: Record<AudioTierKey, string> = {
+        normal: keptAudio.normal,
+        high: keptAudio.high,
+        lossless: keptAudio.lossless,
+      };
       let nextFileName = existing?.fileName;
       let nextDuration = durationSec > 0 ? durationSec : existing?.duration;
-      let nextCanvas: string | undefined = canvasUrl.trim() || undefined;
-      const nextMv: string | undefined = mvUrl.trim() || undefined;
+      let nextCanvas = keptCanvas;
+      let nextMv = keptMv;
 
       if (isAlbum) {
         if (status !== 'draft' && !selectedSongs.length) {
           throw new Error('Chọn bài hát cho album trước khi gửi.');
         }
       } else {
-        if (audioFile) {
-          if (audioFile.size > 70 * 1024 * 1024) throw new Error('Chọn tệp âm thanh dưới 70 MB.');
-          const measuredDur = audioRef.current?.duration;
-          if (measuredDur && Number.isFinite(measuredDur) && measuredDur > 0) {
-            nextDuration = Math.round(measuredDur);
+        for (const { key: tier } of AUDIO_TIER_META) {
+          const f = audioFiles[tier];
+          if (!f) continue;
+          if (f.size > 70 * 1024 * 1024) {
+            throw new Error(`Tệp âm thanh (${tier}) vượt quá 70 MB.`);
           }
-          const key = uid();
-          nextFileName = audioFile.name;
-          files.push([key, audioFile]);
-          if (uploadTier === 'normal') nextNormal = key;
-          else if (uploadTier === 'lossless') nextLossless = key;
-          else nextHigh = key;
-        } else if (!nextNormal && !nextHigh && !nextLossless && !existing?.audio && status !== 'draft') {
-          throw new Error('Cần ít nhất 1 link âm thanh (128k / 320k / FLAC) hoặc tệp tải lên.');
+          const uploadKey = uid();
+          nextAudioKeys[tier] = uploadKey;
+          nextFileName = f.name;
+          files.push([uploadKey, f]);
+        }
+
+        const measuredDur = audioRef.current?.duration;
+        if (measuredDur && Number.isFinite(measuredDur) && measuredDur > 0) {
+          nextDuration = Math.round(measuredDur);
+        }
+
+        const hasAnyAudio = Boolean(nextAudioKeys.normal || nextAudioKeys.high || nextAudioKeys.lossless);
+        if (!hasAnyAudio && status !== 'draft') {
+          throw new Error('Hãy tải lên ít nhất 1 tệp âm thanh (128k / 320k / FLAC).');
         }
 
         if (canvasFile) {
-          if (canvasFile.size > 50 * 1024 * 1024) throw new Error('Chọn video Canvas dưới 50 MB.');
-          const key = uid();
-          nextCanvas = key;
-          files.push([key, canvasFile]);
+          if (canvasFile.size > 50 * 1024 * 1024) {
+            throw new Error('Chọn video Canvas (.mp4 / .webm) dưới 50 MB.');
+          }
+          const uploadKey = uid();
+          nextCanvas = uploadKey;
+          files.push([uploadKey, canvasFile]);
+        }
+
+        if (mvFile) {
+          if (mvFile.size > 150 * 1024 * 1024) {
+            throw new Error('Chọn video MV (.mp4 / .webm) dưới 150 MB.');
+          }
+          const uploadKey = uid();
+          nextMv = uploadKey;
+          files.push([uploadKey, mvFile]);
         }
       }
 
       if (coverFile) {
         if (!['image/png', 'image/jpeg', 'image/webp'].includes(coverFile.type) || coverFile.size > 12 * 1024 * 1024) {
-          throw new Error('Chọn ảnh JPG, PNG hoặc WebP dưới 12 MB.');
+          throw new Error('Chọn ảnh bìa JPG, PNG hoặc WebP dưới 12 MB.');
         }
         try {
           const bitmap = await createImageBitmap(coverFile);
           bitmap.close();
         } catch {
-          throw new Error('Tệp ảnh không đọc được.');
+          throw new Error('Tệp ảnh bìa không đọc được.');
         }
-        const key = uid();
-        nextCover = key;
-        files.push([key, coverFile]);
+        const uploadKey = uid();
+        nextCover = uploadKey;
+        files.push([uploadKey, coverFile]);
       }
 
       const remoteUrls = await saveFiles(files);
       const resolveUrl = (val?: string) => (val ? (remoteUrls.get(val) ?? val) : undefined);
 
       const resolvedCover = nextCover ? (remoteUrls.get(nextCover) ?? nextCover) : null;
-      const resolvedNormal = resolveUrl(nextNormal);
-      const resolvedHigh = resolveUrl(nextHigh);
-      const resolvedLossless = resolveUrl(nextLossless);
+      const resolvedNormal = resolveUrl(nextAudioKeys.normal);
+      const resolvedHigh = resolveUrl(nextAudioKeys.high);
+      const resolvedLossless = resolveUrl(nextAudioKeys.lossless);
       const resolvedCanvas = resolveUrl(nextCanvas);
+      const resolvedMv = resolveUrl(nextMv);
 
       const audioUrlsObj: AudioTierUrls = {
         ...(resolvedNormal ? { normal: resolvedNormal } : {}),
         ...(resolvedHigh ? { high: resolvedHigh } : {}),
         ...(resolvedLossless ? { lossless: resolvedLossless } : {}),
       };
-      const primaryAudio = resolvedHigh || resolvedNormal || resolvedLossless || existing?.audio;
+      const primaryAudio = resolvedHigh || resolvedNormal || resolvedLossless;
 
       const selectedArtistObj = data.artists.find((a) => a.id === artist);
       const nextTrack: Track = {
@@ -361,7 +352,7 @@ function ReleaseFormInner({
         fileName: isAlbum ? undefined : nextFileName,
         duration: isAlbum ? undefined : nextDuration,
         canvasUrl: isAlbum ? undefined : resolvedCanvas,
-        mvUrl: isAlbum ? undefined : nextMv,
+        mvUrl: isAlbum ? undefined : resolvedMv,
         hasCanvas: Boolean(!isAlbum && resolvedCanvas),
         lyrics: isAlbum ? undefined : lyrics.trim(),
         hasLyrics: Boolean(!isAlbum && lyrics.trim()),
@@ -380,14 +371,8 @@ function ReleaseFormInner({
             : 'Gửi kiểm duyệt';
 
       saveTrack(nextTrack, !existing, msg, role);
-      if (!existing) {
-        try {
-          localStorage.removeItem(draftKey);
-        } catch {
-          // Ignore
-        }
-      }
-      if (currentSongId === nextTrack.id && audioFile) stopPlayer();
+      const replacedAudio = Boolean(audioFiles.normal || audioFiles.high || audioFiles.lossless);
+      if (currentSongId === nextTrack.id && replacedAudio) stopPlayer();
       setFilter('all');
       setQuery('');
       setBusy(false);
@@ -399,17 +384,14 @@ function ReleaseFormInner({
   };
 
   return (
-    <DialogModal open={true} title={existing ? 'Chỉnh sửa bản phát hành' : `Thêm ${kind.toLowerCase()}`} onClose={onClose} busy={busy}>
+    <DialogModal
+      open={true}
+      title={existing ? 'Chỉnh sửa bản phát hành' : `Thêm ${kind.toLowerCase()}`}
+      onClose={onClose}
+      busy={busy}
+    >
       <form onSubmit={handleSubmit}>
         <div className="form-grid">
-          {!existing && restoredDraft ? (
-            <div className="draft-banner">
-              <span>Đã khôi phục bản nháp gần nhất từ trình duyệt.</span>
-              <button type="button" className="btn small" onClick={clearDraft}>
-                Xóa nháp
-              </button>
-            </div>
-          ) : null}
           <label className="field">
             Tên {kind.toLowerCase()}
             <input name="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />
@@ -477,58 +459,41 @@ function ReleaseFormInner({
             </div>
           ) : (
             <>
-              <label className="field">
-                Link âm thanh · Chuẩn 128 kbps (normal)
-                <input
-                  type="url"
-                  placeholder="https://res.cloudinary.com/..._normal.mp3"
-                  value={normalUrl}
-                  onChange={(e) => setNormalUrl(e.target.value)}
-                />
-              </label>
-
-              <label className="field">
-                Link âm thanh · Cao 320 kbps (high)
-                <input
-                  type="url"
-                  placeholder="https://res.cloudinary.com/..._high.mp3"
-                  value={highUrl}
-                  onChange={(e) => setHighUrl(e.target.value)}
-                />
-              </label>
-
-              <label className="field">
-                Link âm thanh · Lossless FLAC (lossless)
-                <input
-                  type="url"
-                  placeholder="https://res.cloudinary.com/..._lossless.flac"
-                  value={losslessUrl}
-                  onChange={(e) => setLosslessUrl(e.target.value)}
-                />
-              </label>
-
-              <div className="split">
-                <label className="field">
-                  Tải tệp âm thanh mới
-                  <input
-                    type="file"
-                    accept="audio/*"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0] || null;
-                      setAudioFile(f);
-                      if (audioPreview) URL.revokeObjectURL(audioPreview);
-                      setAudioPreview(f ? URL.createObjectURL(f) : '');
-                    }}
-                  />
-                </label>
-                <label className="field">
-                  Mức chất lượng tải lên
-                  <select value={uploadTier} onChange={(e) => setUploadTier(e.target.value as 'normal' | 'high' | 'lossless')}>
-                    <option value="normal">Chuẩn (128 kbps)</option>
-                    <option value="high">Cao (320 kbps)</option>
-                    <option value="lossless">Lossless (FLAC)</option>
-                  </select>
-                </label>
+              <div className="field">
+                <span>Tệp âm thanh (tải file trực tiếp, tối đa 70 MB/file)</span>
+                <div className="form-grid" style={{ gap: 10, marginTop: 6 }}>
+                  {AUDIO_TIER_META.map(({ key: tier, label, hint }) => {
+                    const chosenFile = audioFiles[tier];
+                    const hasSaved = Boolean(keptAudio[tier]);
+                    return (
+                      <div key={tier} className="upload-tier-row">
+                        <div className="upload-tier-meta">
+                          <strong>{label}</strong>
+                          <small className="sub">
+                            {chosenFile
+                              ? `File mới: ${chosenFile.name}`
+                              : hasSaved
+                                ? 'Đã có file trên hệ thống (chọn file mới để thay thế)'
+                                : `Chưa có file · Hỗ trợ ${hint}`}
+                          </small>
+                        </div>
+                        <div className="tools">
+                          <input
+                            type="file"
+                            accept="audio/*"
+                            aria-label={`Tải tệp âm thanh ${label}`}
+                            onChange={(e) => handlePickAudioFile(tier, e.target.files?.[0] || null)}
+                          />
+                          {chosenFile || hasSaved ? (
+                            <button type="button" className="btn small" onClick={() => handleClearAudio(tier)}>
+                              Gỡ
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
               {previewAudioSrc ? (
@@ -544,7 +509,7 @@ function ReleaseFormInner({
               ) : null}
 
               <label className="field">
-                Thời lượng bài hát (giây · tự đồng bộ khi tải audio)
+                Thời lượng bài hát (giây · tự nhận khi chọn file âm thanh)
                 <input
                   type="number"
                   min={0}
@@ -555,92 +520,135 @@ function ReleaseFormInner({
                 <small>Hiển thị: {formatTime(durationSec)} ({durationSec * 1000} ms)</small>
               </label>
 
-              <label className="field">
-                Video ngắn Canvas (link .mp4/.webm)
-                <input
-                  type="url"
-                  placeholder="https://res.cloudinary.com/.../canvas.mp4"
-                  value={canvasUrl}
-                  onChange={(e) => setCanvasUrl(e.target.value)}
-                />
-              </label>
+              <div className="field">
+                <span>Video ngắn Canvas (.mp4 / .webm, tối đa 50 MB)</span>
+                <div className="tools">
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setCanvasFile(f);
+                      if (canvasPreview) URL.revokeObjectURL(canvasPreview);
+                      setCanvasPreview(f ? URL.createObjectURL(f) : '');
+                    }}
+                  />
+                  {canvasFile || keptCanvas ? (
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={() => {
+                        setCanvasFile(null);
+                        setKeptCanvas('');
+                        if (canvasPreview) URL.revokeObjectURL(canvasPreview);
+                        setCanvasPreview('');
+                      }}
+                    >
+                      Gỡ Canvas
+                    </button>
+                  ) : null}
+                </div>
+                {canvasPreview || keptCanvas ? (
+                  <video
+                    className="canvas-preview"
+                    controls
+                    loop
+                    muted
+                    playsInline
+                    src={canvasPreview || keptCanvas}
+                  />
+                ) : null}
+              </div>
 
-              <label className="field">
-                Hoặc tải video Canvas (.mp4 / .webm)
-                <input
-                  type="file"
-                  accept="video/mp4,video/webm"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] || null;
-                    setCanvasFile(f);
-                    if (canvasPreview) URL.revokeObjectURL(canvasPreview);
-                    setCanvasPreview(f ? URL.createObjectURL(f) : '');
-                  }}
-                />
-              </label>
+              <div className="field">
+                <span>Video MV đầy đủ (.mp4 / .webm, tối đa 150 MB)</span>
+                <div className="tools">
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setMvFile(f);
+                      if (mvPreview) URL.revokeObjectURL(mvPreview);
+                      setMvPreview(f ? URL.createObjectURL(f) : '');
+                    }}
+                  />
+                  {mvFile || keptMv ? (
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={() => {
+                        setMvFile(null);
+                        setKeptMv('');
+                        if (mvPreview) URL.revokeObjectURL(mvPreview);
+                        setMvPreview('');
+                      }}
+                    >
+                      Gỡ MV
+                    </button>
+                  ) : null}
+                </div>
+                {mvPreview || keptMv ? (
+                  <video className="canvas-preview" controls playsInline src={mvPreview || keptMv} />
+                ) : null}
+              </div>
 
-              {canvasPreview || canvasUrl ? (
-                <video
-                  className="canvas-preview"
-                  controls
-                  loop
-                  muted
-                  playsInline
-                  src={canvasPreview || canvasUrl}
-                />
-              ) : null}
-
-              <label className="field">
-                Video MV đầy đủ (link YouTube hoặc .mp4)
-                <input
-                  type="url"
-                  placeholder="https://www.youtube.com/watch?v=... hoặc https://.../mv.mp4"
-                  value={mvUrl}
-                  onChange={(e) => setMvUrl(e.target.value)}
-                />
-              </label>
-
-              <label className="field">
-                Lời bài hát (hỗ trợ định dạng .lrc)
+              <div className="field">
+                <span>Lời bài hát (nhập hoặc tải file .lrc / .txt)</span>
+                <div className="tools">
+                  <input
+                    type="file"
+                    accept=".lrc,.txt,text/plain"
+                    aria-label="Tải tệp lời bài hát .lrc hoặc .txt"
+                    onChange={(e) => void handlePickLyricsFile(e.target.files?.[0] || null)}
+                  />
+                  {lyricsFileName ? <small className="sub">Đã nạp: {lyricsFileName}</small> : null}
+                </div>
                 <textarea
                   rows={5}
                   placeholder="[00:12.00] Dòng lời đầu tiên..."
                   value={lyrics}
                   onChange={(e) => setLyrics(e.target.value)}
                 />
-              </label>
+              </div>
             </>
           )}
 
-          <label className="field">
-            Link ảnh bìa (HTTPS)
-            <input
-              type="url"
-              placeholder="https://res.cloudinary.com/.../cover.webp"
-              value={coverUrl}
-              onChange={(e) => setCoverUrl(e.target.value)}
-            />
-          </label>
-
-          <label className="field">
-            Hoặc tải ảnh bìa lên
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(e) => {
-                const f = e.target.files?.[0] || null;
-                setCoverFile(f);
-                if (coverPreview) URL.revokeObjectURL(coverPreview);
-                setCoverPreview(f ? URL.createObjectURL(f) : '');
-              }}
-            />
-            {coverPreview || coverUrl ? (
-              <img className="form-preview" alt="Ảnh xem trước" src={coverPreview || coverUrl} />
+          <div className="field">
+            <span>Ảnh bìa (JPG / PNG / WebP, tối đa 12 MB)</span>
+            <div className="tools">
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] || null;
+                  setCoverFile(f);
+                  if (coverPreview) URL.revokeObjectURL(coverPreview);
+                  setCoverPreview(f ? URL.createObjectURL(f) : '');
+                }}
+              />
+              {coverFile || keptCover ? (
+                <button
+                  type="button"
+                  className="btn small"
+                  onClick={() => {
+                    setCoverFile(null);
+                    setKeptCover('');
+                    if (coverPreview) URL.revokeObjectURL(coverPreview);
+                    setCoverPreview('');
+                  }}
+                >
+                  Gỡ ảnh
+                </button>
+              ) : null}
+            </div>
+            {coverPreview || keptCover ? (
+              <img className="form-preview" alt="Ảnh xem trước" src={coverPreview || keptCover} />
             ) : null}
-          </label>
+          </div>
 
           <div className="field">
-            Bìa có sẵn
+            Bìa có sẵn (dùng khi chưa tải ảnh)
             <div className="art-choices">
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <label key={i}>
@@ -684,7 +692,7 @@ function ReleaseFormInner({
             Hủy
           </button>
           <button type="submit" className="btn primary" disabled={busy}>
-            {busy ? 'Đang lưu...' : existing ? 'Lưu thay đổi' : 'Lưu bản phát hành'}
+            {busy ? 'Đang tải & lưu...' : existing ? 'Lưu thay đổi' : 'Lưu bản phát hành'}
           </button>
         </div>
       </form>

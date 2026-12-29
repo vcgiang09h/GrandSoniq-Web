@@ -1,49 +1,82 @@
 import { STORE_KEY } from '@/lib/format';
 import { loadStoredAssets, putFiles } from '@/lib/mediaDb';
-import { DEFAULT_SETTINGS, initialData } from '@/lib/seedData';
-import type { DemoState } from '@/lib/types';
+import type { DemoState, UserSettings } from '@/lib/types';
 import type { StoreRepository } from '@/lib/repositories/StoreRepository';
 
-export function loadLocalState(): DemoState {
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+  streamQuality: 'high',
+  downloadQuality: 'normal',
+  dataSaver: false,
+  wifiOnly: true,
+  autoplay: true,
+  gapless: true,
+  replayGain: true,
+  eq: 'Phẳng',
+  crossfade: 0,
+  notifSecurity: true,
+  notifReleases: true,
+  notifPremium: true,
+  notifSystem: true,
+  lang: 'vi',
+};
+
+export function createEmptyState(): DemoState {
+  return {
+    artists: [],
+    companies: [],
+    genres: [],
+    tracks: [],
+    users: [],
+    reports: [],
+    artistReports: [],
+    lists: [],
+    banners: [],
+    rooms: [],
+    exports: [],
+    orders: [],
+    subscriptions: [],
+    spotlight: '',
+    ranking: [],
+    plans: [],
+    audit: [],
+    accountProfiles: {},
+    favorites: [],
+    followingArtistIds: [],
+    followingPublisherIds: [],
+    followingUserIds: [],
+    followerUserIds: [],
+    userPlaylists: [],
+    userSettings: { ...DEFAULT_USER_SETTINGS },
+    seen: 0,
+  };
+}
+
+export function clearStaleLocalSnapshot(): void {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (!raw) return initialData();
-    const parsed = JSON.parse(raw) as DemoState;
-    if (!parsed.tracks || !parsed.artists || !parsed.plans) return initialData();
-    if (!parsed.userSettings) parsed.userSettings = { ...DEFAULT_SETTINGS };
-    if (!parsed.favorites) parsed.favorites = ['t0', 't1'];
-    if (!parsed.userPlaylists) {
-      parsed.userPlaylists = [{ id: 'up_1', name: 'Nhạc nghe buổi tối', access: 'private', songs: ['t0', 't6'] }];
-    }
-    if (!parsed.accountProfiles) parsed.accountProfiles = {};
-    return parsed;
+    localStorage.removeItem(STORE_KEY);
   } catch {
-    return initialData();
+    // ignore storage errors
   }
 }
 
-export function persistLocalState(next: DemoState): boolean {
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(next));
-    return true;
-  } catch {
-    return false;
-  }
+export function loadLocalState(): DemoState {
+  return createEmptyState();
+}
+
+export function persistLocalState(_next: DemoState): boolean {
+  void _next;
+  // Không tự lưu dữ liệu demo cục bộ — toàn bộ dữ liệu đi trực tiếp qua Firebase.
+  return true;
 }
 
 /**
- * Triển khai `StoreRepository` cục bộ bằng `localStorage` + `IndexedDB`.
- * Dùng mặc định khi chưa bật Firestore hoặc khi chạy demo offline.
+ * Tầng lưu trữ trống fallback khi thiếu cấu hình Firebase (tuyệt đối không tự sinh dữ liệu demo).
  */
 export const localRepository: StoreRepository = {
   mode: 'local',
   loadInitial: loadLocalState,
   persistSnapshot: persistLocalState,
-  reset() {
-    const fresh = initialData();
-    persistLocalState(fresh);
-    return fresh;
-  },
+  reset: createEmptyState,
   loadMediaAssets(keys: string[]) {
     return loadStoredAssets(keys);
   },

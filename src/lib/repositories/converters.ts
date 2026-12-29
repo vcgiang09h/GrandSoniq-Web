@@ -42,7 +42,13 @@ export const COLLECTIONS = {
   users: 'users',
   userRoles: 'user_roles',
   userSettings: 'user_settings',
+  profileVisibility: 'profile_visibility',
   userFavorites: 'user_favorite_songs',
+  userRecentPlays: 'user_recent_plays',
+  userFollowingUsers: 'user_following_users',
+  userFollowingArtists: 'user_following_artists',
+  userFollowingPublishers: 'user_following_publishers',
+  userDailyUsage: 'user_daily_usage',
   userPlaylists: 'playlists',
   playlists: 'playlists',
   playlistSongs: 'playlist_songs',
@@ -51,6 +57,10 @@ export const COLLECTIONS = {
   tierPolicies: 'tier_policies',
   homeBanners: 'home_banners',
   listeningRooms: 'listening_rooms',
+  roomMembers: 'room_members',
+  roomQueue: 'room_queue',
+  blends: 'blends',
+  comments: 'comments',
   orders: 'payment_orders',
   subscriptions: 'subscriptions',
   exportLogs: 'data_export_logs',
@@ -464,10 +474,12 @@ export const userConverter: FirestoreDataConverter<UserRecord> = {
       accStatus === 'locked' ||
       accStatus === 'suspended' ||
       Boolean(raw.locked ?? raw.is_locked ?? raw.isLocked);
+    const avatarRaw = str(raw.avatar_url ?? raw.avatarUrl);
     return {
       id: snapshot.id,
       name: str(raw.display_name ?? raw.displayName ?? raw.name ?? raw.email, 'Người dùng'),
       email: str(raw.email),
+      ...(isRealImageUrl(avatarRaw) ? { avatarUrl: avatarRaw } : {}),
       tier: isPrem ? 'Premium' : 'Free',
       locked: isLocked,
       role: normalizeAdminRole(raw),

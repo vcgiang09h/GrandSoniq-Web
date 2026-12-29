@@ -975,6 +975,11 @@ service cloud.firestore {
         return !changed().hasAny(['last_reaction_from']) ||
           request.resource.data.last_reaction_from == me();
       }
+      function canChangeQueue() {
+        return !changed().hasAny(['queue']) ||
+          resource.data.get('allow_reorder', false) == true ||
+          request.resource.data.get('queue', []).toSet() != resource.data.get('queue', []).toSet();
+      }
 
       allow read: if isSignedIn();
 
@@ -1005,11 +1010,12 @@ service cloud.firestore {
           changed().hasOnly(['member_ids', 'last_seen', 'active_at_ms']) &&
           added().size() == 0 && removed().size() == 1 && removed()[0] != me()) ||
         // Thành viên: tín hiệu kết nối, reaction, hàng chờ
-        (isMember() && ownSeenOnly() && ownReaction() &&
+        (isMember() && ownSeenOnly() && ownReaction() && canChangeQueue() &&
           changed().hasOnly(['last_seen', 'active_at_ms', 'queue', 'reaction_counts',
             'last_reaction_emoji', 'last_reaction_from', 'reaction_at_ms'])) ||
         // Thành viên được phép bỏ qua bài
         (isMember() && resource.data.get('allow_skip', false) == true &&
+          changed().hasAny(['track_id']) &&
           changed().hasOnly(['queue', 'track_id', 'track_title', 'track_artist', 'is_playing',
             'position_ms', 'updated_at_ms', 'updated_at_server', 'play_requested']) &&
           request.resource.data.is_playing == false &&
@@ -1045,8 +1051,29 @@ service cloud.firestore {
     }
 
     match /room_queue/{docId} {
+      function isQueueOwner(d) {
+        return d.get('added_by_uid', '') == request.auth.uid ||
+          d.get('added_by', '') == request.auth.uid;
+      }
+      function isQueueRoomHost(roomId) {
+        return roomId is string && roomId != '' &&
+          exists(/databases/$(database)/documents/listening_rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/listening_rooms/$(roomId)).data.get('host_id', '') == request.auth.uid;
+      }
+
       allow read: if isSignedIn();
-      allow write: if isActiveAccount() && !isArtistRestrictedFromLiveJam();
+      allow create: if isActiveAccount() && !isArtistRestrictedFromLiveJam() &&
+        request.resource.data.get('room_id', '') is string &&
+        request.resource.data.get('room_id', '') != '' &&
+        request.resource.data.get('song_id', '') is string &&
+        request.resource.data.get('song_id', '') != '' &&
+        isQueueOwner(request.resource.data);
+      allow update: if isActiveAccount() && !isArtistRestrictedFromLiveJam();
+      allow delete: if isActiveAccount() && (
+        isQueueOwner(resource.data) ||
+        isQueueRoomHost(resource.data.get('room_id', '')) ||
+        isAdmin()
+      );
     }
 
     // 10. Thanh toán & Thuê bao (`payment_orders`, `subscriptions`) - Chỉ server ghi

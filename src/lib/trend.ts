@@ -1,8 +1,5 @@
 import type { RoleKey, Track } from '@/lib/types';
 import { DAY_MS, formatDate, norm } from '@/lib/format';
-import { initialData } from '@/lib/seedData';
-
-export { initialData };
 
 export const DAILY_WEIGHTS = [
   42, 55, 47, 62, 69, 57, 43, 59, 55, 75, 68, 62, 81, 67, 51, 63, 49, 64, 66, 84, 76, 100, 81, 92, 86, 101, 93, 112,

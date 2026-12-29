@@ -2,9 +2,10 @@ import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
 import { accessSummary, ROLES } from '@/auth/permissions';
+import { InitialAvatar } from '@/components/Artwork';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
-import { PageHeader, TierPill } from '@/components/StatusTag';
+import { PageHeader, StatusTag, TierPill } from '@/components/StatusTag';
 import { getFirebaseServices, isFirestoreStoreEnabled } from '@/lib/firebase';
 import { formatDate } from '@/lib/format';
 import { useAudio } from '@/lib/useAudio';
@@ -179,19 +180,35 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
         }
       />
 
-      <section className="settings-group">
-        <h3>Tài khoản &amp; Thông tin</h3>
-        <div className="settings-row">
-          <div className="s-meta">
-            <b>{p.name}</b>
-            <small>
-              {p.email || 'Chưa đăng nhập'} · {tierText}
-            </small>
+      <section className="pub-hero-card" style={{ marginBottom: 22 }}>
+        <div className="pub-hero-main">
+          <div className="pub-hero-avatar">
+            <InitialAvatar
+              name={p.name}
+              src={firebaseUser?.photoURL || p.avatarUrl}
+              size={88}
+            />
           </div>
-          <button type="button" className={`btn ${s.roleKey === 'guest' ? 'primary' : 'small'}`} onClick={() => openAccessModal()}>
+          <div className="pub-hero-copy">
+            <div className="pub-hero-badges">
+              <TierPill tone="lime">{tierText}</TierPill>
+              <StatusTag code={s.isLocked ? 'locked' : s.isExpired ? 'expired' : 'active'} />
+            </div>
+            <h2>{p.name}</h2>
+            <small className="sub">{p.email || 'Chưa đăng nhập'}</small>
+          </div>
+          <button
+            type="button"
+            className={`btn ${s.roleKey === 'guest' ? 'primary' : ''}`}
+            onClick={() => openAccessModal()}
+          >
             {s.roleKey === 'guest' ? 'Đăng nhập' : 'Chuyển tài khoản'}
           </button>
         </div>
+      </section>
+
+      <section className="settings-group">
+        <h3>Tài khoản &amp; Bảo mật</h3>
         {s.roleKey !== 'guest' && !s.isLocked ? (
           <>
             <div className="settings-row">

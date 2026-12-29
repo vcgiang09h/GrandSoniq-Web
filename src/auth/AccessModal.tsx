@@ -65,7 +65,7 @@ function FirebaseAuthPanel({
     return (
       <div className="form-grid">
         <div className="access-profile">
-          <InitialAvatar name={firebaseUser.displayName} size={44} />
+          <InitialAvatar name={firebaseUser.displayName} src={firebaseUser.photoURL} size={44} />
           <div className="grow">
             <strong className="cut">{firebaseUser.displayName}</strong>
             <small className="sub cut">{firebaseUser.email || 'Tài khoản Firebase'}</small>
@@ -359,6 +359,8 @@ function FirestoreDemoList({
           const isCurrent = firebaseUser?.email === acc.email;
           const isBusy = busyEmail === acc.email;
           const artistObj = acc.artistId ? data.artists.find((a) => a.id === acc.artistId) : undefined;
+          const matchedUser = data.users.find((u) => u.id === acc.uid || (acc.email && u.email === acc.email));
+          const avatarUrl = matchedUser?.avatarUrl || artistObj?.cover || undefined;
           return (
             <button
               key={acc.uid}
@@ -367,7 +369,7 @@ function FirestoreDemoList({
               className={`access-row access-row-btn ${isCurrent ? 'selected' : ''}`}
               onClick={() => void handleLogin(acc.email)}
             >
-              {artistObj ? <Artwork item={artistObj} /> : <InitialAvatar name={acc.displayName} size={40} />}
+              <InitialAvatar name={acc.displayName} src={avatarUrl} size={40} />
               <span className="grow">
                 <strong className="cut">{acc.displayName}</strong>
                 <small>
@@ -471,7 +473,7 @@ function AccessModalForm({
                   {key === 'artist' && data.artists[0] ? (
                     <Artwork item={data.artists[0]} />
                   ) : (
-                    <InitialAvatar name={p.name} size={40} />
+                    <InitialAvatar name={p.name} src={p.avatarUrl} size={40} />
                   )}
                   <span className="grow">
                     <strong className="cut">{p.name}</strong>

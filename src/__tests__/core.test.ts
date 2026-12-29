@@ -1,8 +1,38 @@
 import { describe, expect, it } from 'vitest';
 import { formatTime, getInitials, matchText, norm, num } from '@/lib/format';
 import { sampleWave } from '@/lib/mediaDb';
-import { initialData } from '@/lib/seedData';
+import { createEmptyState } from '@/lib/repositories/localRepository';
 import { computeTrendData } from '@/lib/trend';
+import type { Track } from '@/lib/types';
+
+const SAMPLE_TRACKS: Track[] = [
+  {
+    id: 't1',
+    name: 'Test Track 1',
+    artist: 'a1',
+    art: 0,
+    publisher: 'p1',
+    plays: 12000,
+    genre: 'V-Pop',
+    kind: 'Bài hát',
+    songs: [],
+    status: 'approved',
+    created: 1700000000000,
+  },
+  {
+    id: 't2',
+    name: 'Test Track 2',
+    artist: 'a2',
+    art: 1,
+    publisher: 'p1',
+    plays: 8000,
+    genre: 'Ballad',
+    kind: 'Bài hát',
+    songs: [],
+    status: 'approved',
+    created: 1700000000000,
+  },
+];
 
 describe('format helpers', () => {
   it('normalizes Vietnamese diacritics and đ accurately', () => {
@@ -30,27 +60,22 @@ describe('media & demo data integrity', () => {
     expect(blob.size).toBe(44 + 16000 * 2 * 2);
   });
 
-  it('initializes seed dataset with consistent foreign keys', () => {
-    const seed = initialData();
-    const artistIds = new Set(seed.artists.map((a) => a.id));
-    const companyIds = new Set(seed.companies.map((c) => c.id));
-    const genreIds = new Set(seed.genres.map((g) => g.id));
-
-    expect(seed.artists.length).toBeGreaterThanOrEqual(6);
-    expect(seed.tracks.length).toBeGreaterThanOrEqual(10);
-    for (const track of seed.tracks) {
-      expect(artistIds.has(track.artist)).toBe(true);
-      expect(companyIds.has(track.publisher)).toBe(true);
-      if (track.genreId) {
-        expect(genreIds.has(track.genreId)).toBe(true);
-      }
-    }
+  it('initializes empty runtime state without auto-generated demo data', () => {
+    const empty = createEmptyState();
+    expect(empty.artists).toEqual([]);
+    expect(empty.companies).toEqual([]);
+    expect(empty.tracks).toEqual([]);
+    expect(empty.users).toEqual([]);
+    expect(empty.favorites).toEqual([]);
+    expect(empty.followingArtistIds).toEqual([]);
+    expect(empty.followingPublisherIds).toEqual([]);
+    expect(empty.followingUserIds).toEqual([]);
+    expect(empty.followerUserIds).toEqual([]);
   });
 
   it('computes deterministic daily stream trend slices for 7, 28, and 90 days', () => {
-    const seed = initialData();
     for (const days of [7, 28, 90] as const) {
-      const { values, sum } = computeTrendData(seed.tracks, days);
+      const { values, sum } = computeTrendData(SAMPLE_TRACKS, days);
       expect(values).toHaveLength(days);
       expect(sum).toBeGreaterThan(0);
     }

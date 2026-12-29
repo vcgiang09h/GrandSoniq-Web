@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
 import { PAGES } from '@/auth/permissions';
 import { PlayArt } from '@/components/Artwork';
@@ -6,10 +6,11 @@ import { DataTable, FilterTabs, SearchField } from '@/components/DataTable';
 import { Icon } from '@/components/Icons';
 import { RowMenu } from '@/components/RowMenu';
 import { PageHeader, StatusTag } from '@/components/StatusTag';
+import { ShareSongModal } from '@/features/player/ShareSongModal';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
-import { formatDate, matchText } from '@/lib/format';
-import type { TrackKind } from '@/lib/types';
+import { matchText } from '@/lib/format';
+import type { Track, TrackKind } from '@/lib/types';
 
 export function TracksPage({
   mode,
@@ -25,6 +26,7 @@ export function TracksPage({
   const { role, filter, setFilter, query, setQuery, activeArtistId, activePublisherId, activeUserId } = useAuth();
   const { data, artistName, companyName } = useDemoStore();
   const { playTrack } = useAudio();
+  const [shareTarget, setShareTarget] = useState<Track | null>(null);
 
   const isReview = mode === 'review';
   const isOwn = mode === 'releases';
@@ -104,12 +106,11 @@ export function TracksPage({
       </div>
       <DataTable
         columns={[
-          { label: 'Tên bản phát hành', width: 28 },
-          { label: 'Loại', width: 12, cls: 'optional' },
-          { label: 'Nhà phát hành', width: 18, cls: 'medium' },
-          { label: 'Ngày gửi', width: 14, cls: 'optional' },
-          { label: 'Trạng thái', width: 13, cls: 'medium' },
-          { label: 'Thao tác', width: 15 },
+          { label: 'Tên bản phát hành', width: 34 },
+          { label: 'Loại', width: 13, cls: 'optional' },
+          { label: 'Nhà phát hành', width: 20, cls: 'medium' },
+          { label: 'Trạng thái', width: 15, cls: 'medium' },
+          { label: 'Thao tác', width: 18 },
         ]}
         rows={items.map((t) => [
           <div className="song-info" key={t.id}>
@@ -123,7 +124,6 @@ export function TracksPage({
           </div>,
           t.kind,
           companyName(t),
-          formatDate(t.created),
           <StatusTag code={t.status} key="st" />,
           <div key="act" className="row-actions-inline">
             <button type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
@@ -135,6 +135,7 @@ export function TracksPage({
                 ...(t.kind === 'Bài hát' && (t.audio || t.id.startsWith('t'))
                   ? [{ label: 'Nghe thử', onClick: () => void playTrack(t.id, role) }]
                   : []),
+                { label: 'Chia sẻ', onClick: () => setShareTarget(t) },
                 ...((role === 'editor' ||
                   role === 'admin' ||
                   (role === 'publisher' && t.publisher === activePublisherId) ||
@@ -148,6 +149,11 @@ export function TracksPage({
             />
           </div>,
         ])}
+      />
+      <ShareSongModal
+        open={Boolean(shareTarget)}
+        track={shareTarget}
+        onClose={() => setShareTarget(null)}
       />
     </>
   );

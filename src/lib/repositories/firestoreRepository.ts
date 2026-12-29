@@ -18,8 +18,10 @@ import {
   type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes, type FirebaseStorage } from 'firebase/storage';
+import { type FirebaseStorage } from 'firebase/storage';
 import { ROLES } from '@/auth/permissions';
+import { uploadFileToCloudinary } from '@/lib/cloudinary';
+import { createCommunityRepositoryMethods } from '@/lib/repositories/communityRepository';
 import {
   COLLECTIONS,
   DISCOVERY_DOC_ID,
@@ -92,9 +94,10 @@ function makeAuditPayload(audit: AuditMeta, fallbackUid = ''): DocumentData {
  */
 export function createFirestoreRepository(
   db: Firestore,
-  storage: FirebaseStorage,
+  _storage: FirebaseStorage,
   getCurrentUid: () => string = () => ''
 ): FirestoreSyncPort {
+  void _storage;
   const resolveActorUid = (audit?: AuditMeta): string => audit?.actorUid || getCurrentUid();
   const reportError = (listener: RepositoryStateListener, scope: string) => (err: Error) => {
     console.warn(`[Firestore] Lỗi đọc "${scope}":`, err);
@@ -635,12 +638,10 @@ export function createFirestoreRepository(
       return snap.docs.map((d) => d.data()).sort((a, b) => b.at - a.at);
     },
 
-    async uploadMedia(files: Array<[string, File]>, folder = 'media'): Promise<MediaUploadResult[]> {
+    async uploadMedia(files: Array<[string, File]>, folder?: string): Promise<MediaUploadResult[]> {
       const results: MediaUploadResult[] = [];
       for (const [key, file] of files) {
-        const storageRef = ref(storage, `${folder}/${key}/${file.name}`);
-        await uploadBytes(storageRef, file, { contentType: file.type || undefined });
-        const url = await getDownloadURL(storageRef);
+        const url = await uploadFileToCloudinary(file, folder);
         results.push({ key, url });
       }
       return results;
@@ -716,10 +717,16 @@ export function createFirestoreRepository(
         let wroteAnyTier = false;
         for (const { key, bitrate } of tierMeta) {
           const url = tierUrls[key]?.trim();
-          if (!url) continue;
+          const tierRef = doc(db, COLLECTIONS.songAudioTiers, `${track.id}__${key}`);
+          if (!url) {
+            if (!isNew) {
+              batch.delete(tierRef);
+            }
+            continue;
+          }
           wroteAnyTier = true;
           batch.set(
-            doc(db, COLLECTIONS.songAudioTiers, `${track.id}__${key}`),
+            tierRef,
             {
               song_id: track.id,
               quality_tier: key,
@@ -865,14 +872,21 @@ export function createFirestoreRepository(
     },
 
     async createRoom(room: ListeningRoom, audit: AuditMeta): Promise<void> {
+      const hostUid = resolveActorUid(audit) || room.hostId;
       const batch = writeBatch(db);
       batch.set(doc(db, COLLECTIONS.listeningRooms, room.id), {
         title: room.name,
-        host_id: room.hostId,
-        member_ids: [room.hostId],
+        host_id: hostUid,
+        member_ids: [hostUid],
         max_members: 6,
         track_title: room.track,
         is_playing: false,
+        allow_add: true,
+        allow_reorder: false,
+        allow_skip: false,
+        reaction_counts: {},
+        last_seen: { [hostUid]: serverTimestamp() },
+        active_at_ms: Date.now(),
       });
       if (audit && resolveActorUid(audit)) {
         batch.set(doc(collection(db, COLLECTIONS.auditLogs)), makeAuditPayload(audit, resolveActorUid(audit)));
@@ -1168,6 +1182,8 @@ export function createFirestoreRepository(
     async appendAudit(entry: AuditEntry): Promise<void> {
       await addDoc(collection(db, COLLECTIONS.auditLogs).withConverter(auditEntryConverter), entry);
     },
+
+    ...createCommunityRepositoryMethods(db, makeAuditPayload),
   };
 }
 

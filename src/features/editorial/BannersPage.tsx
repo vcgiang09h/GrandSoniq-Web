@@ -7,6 +7,7 @@ import { PageHeader, StatusTag, TierPill } from '@/components/StatusTag';
 import { BannerAttachmentViewer } from '@/features/editorial/BannerAttachmentViewer';
 import { isRemoteMediaUrl } from '@/lib/repositories/converters';
 import { useDemoStore } from '@/lib/useDemoStore';
+import { CLOUDINARY_FOLDERS } from '@/lib/cloudinary';
 import { uid } from '@/lib/format';
 import type { BannerTargetType, HomeBanner } from '@/lib/types';
 
@@ -66,7 +67,7 @@ export function BannersPage() {
           throw new Error('Tệp đính kèm cần nhỏ hơn 15 MB.');
         }
         const key = uid();
-        const uploaded = await saveFiles([[key, attachFile]]);
+        const uploaded = await saveFiles([[key, attachFile]], CLOUDINARY_FOLDERS.bannerAttachments);
         nextAttachment = uploaded.get(key) ?? key;
       }
       createBanner(tt, subtitle.trim(), targetType, nextAttachment, role);

@@ -33,6 +33,9 @@ export type PageKey =
   | 'releases'
   | 'company'
   | 'top'
+  | 'ai-playlist'
+  | 'friends'
+  | 'premium'
   | 'settings';
 
 export type TrackStatus = 'draft' | 'ready' | 'pending' | 'approved' | 'rejected' | 'removed';
@@ -117,6 +120,7 @@ export interface UserRecord {
   id: string;
   name: string;
   email: string;
+  avatarUrl?: string;
   tier: 'Free' | 'Premium';
   locked: boolean;
   role: AdminRole;
@@ -226,6 +230,7 @@ export interface AuditEntry {
 export interface AccountProfile {
   name?: string;
   email?: string;
+  avatarUrl?: string;
   gender?: string;
   birthDate?: string;
 }
@@ -276,6 +281,10 @@ export interface DemoState {
   audit: AuditEntry[];
   accountProfiles: Partial<Record<RoleKey, AccountProfile>>;
   favorites: string[];
+  followingArtistIds?: string[];
+  followingPublisherIds?: string[];
+  followingUserIds?: string[];
+  followerUserIds?: string[];
   userPlaylists: UserPlaylist[];
   userSettings: UserSettings;
   seen: number;
@@ -348,4 +357,52 @@ export type IconName =
   | 'disc'
   | 'chart'
   | 'headphones'
-  | 'up';
+  | 'up'
+  | 'sparkles'
+  | 'heart'
+  | 'timer'
+  | 'share'
+  | 'crown'
+  | 'comment'
+  | 'lock'
+  | 'panelRight';
+
+export interface AiPlaylistFilterSpec {
+  suggestedTitle: string;
+  suggestedDescription: string;
+  includeGenres: string[];
+  excludeGenres: string[];
+  includeMoods: string[];
+  excludeMoods: string[];
+  includeKeywords: string[];
+  includeArtistNames: string[];
+  bpmMin?: number;
+  bpmMax?: number;
+  targetCount: number;
+}
+
+export type AiMatchLevel = 'EXACT' | 'RELAXED';
+
+export interface AiMatchedTrack {
+  track: Track;
+  score: number;
+  level: AiMatchLevel;
+  reasons: string[];
+}
+
+export interface LiveJamQueueItem {
+  id: string;
+  trackId: string;
+  title: string;
+  artist: string;
+  duration: number;
+  addedBy: string;
+  voters: string[];
+}
+
+export interface ProfilePrivacy {
+  showPlaylists: boolean;
+  showRecentArtists: boolean;
+  showRecentSongs: boolean;
+  showFollowLists: boolean;
+}

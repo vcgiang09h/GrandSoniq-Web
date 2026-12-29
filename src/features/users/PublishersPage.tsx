@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { Artwork } from '@/components/Artwork';
+import { InitialAvatar } from '@/components/Artwork';
 import { DataTable } from '@/components/DataTable';
-import { DialogModal, InfoList } from '@/components/DialogModal';
+import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { RowMenu } from '@/components/RowMenu';
-import { EmptyState, PageHeader, SectionBlock, StatusTag } from '@/components/StatusTag';
+import { EmptyState, PageHeader, SectionBlock, StatusTag, TierPill } from '@/components/StatusTag';
+import { num } from '@/lib/format';
 import { useDemoStore } from '@/lib/useDemoStore';
+import type { DetailTarget } from '@/features/detail/types';
 import type { Company } from '@/lib/types';
 
 export function CompanyModal({ company, onClose }: { company: Company | null; onClose: () => void }) {
@@ -67,7 +69,7 @@ export function CompanyModal({ company, onClose }: { company: Company | null; on
   );
 }
 
-export function PublishersPage() {
+export function PublishersPage({ onOpenDetail }: { onOpenDetail?: (target: DetailTarget) => void }) {
   const { role } = useAuth();
   const { data, saveCompany } = useDemoStore();
   const [editing, setEditing] = useState<Company | null>(null);
@@ -84,7 +86,14 @@ export function PublishersPage() {
           { label: 'Thao tác', width: 17 },
         ]}
         rows={data.companies.map((c) => [
-          <strong key={c.id}>{c.name}</strong>,
+          <button
+            key={c.id}
+            type="button"
+            className="title-link cut"
+            onClick={() => onOpenDetail?.({ type: 'publisher', id: c.id })}
+          >
+            {c.name}
+          </button>,
           c.rep,
           data.tracks.filter((item) => item.publisher === c.id).length,
           <StatusTag key="st" code={c.active ? 'active' : 'locked'} />,
@@ -110,13 +119,28 @@ export function PublishersPage() {
   );
 }
 
-export function CompanyPage() {
-  const { activePublisherId } = useAuth();
-  const { data } = useDemoStore();
+export function CompanyPage({ onOpenDetail }: { onOpenDetail?: (target: DetailTarget) => void }) {
+  const { role, activePublisherId, firebaseUser } = useAuth();
+  const { data, currentProfile } = useDemoStore();
   const [editing, setEditing] = useState<Company | null>(null);
+
+  const profile = currentProfile(role);
   const c = data.companies.find((x) => x.id === activePublisherId) || data.companies[0];
   const myTracks = data.tracks.filter((t) => t.publisher === activePublisherId);
-  const roster = data.artists.filter((a) => myTracks.some((t) => t.artist === a.id));
+  const approvedCount = myTracks.filter((t) => t.status === 'approved').length;
+  const pendingCount = myTracks.filter((t) => t.status === 'pending').length;
+  const totalPlays = myTracks.reduce((sum, t) => sum + (Number(t.plays) || 0), 0);
+  const roster = data.artists
+    .filter((a) => myTracks.some((t) => t.artist === a.id))
+    .map((a) => {
+      const aTracks = myTracks.filter((t) => t.artist === a.id);
+      return {
+        artist: a,
+        trackCount: aTracks.length,
+        plays: aTracks.reduce((s, t) => s + (Number(t.plays) || 0), 0),
+      };
+    })
+    .sort((a, b) => b.trackCount - a.trackCount || b.plays - a.plays);
 
   if (!c) {
     return (
@@ -126,6 +150,14 @@ export function CompanyPage() {
       </>
     );
   }
+
+  const repAvatar = firebaseUser?.photoURL || profile.avatarUrl;
+  const repName =
+    c.rep && c.rep.trim() && c.rep !== 'Chưa cập nhật'
+      ? c.rep
+      : profile.name || firebaseUser?.displayName || 'Người đại diện';
+  const repEmail = profile.email || firebaseUser?.email || '';
+  const unitLogo = c.logoUrl || repAvatar || undefined;
 
   return (
     <>
@@ -138,25 +170,87 @@ export function CompanyPage() {
           </button>
         }
       />
-      <section className="quick-peek">
-        <h3>{c.name}</h3>
-        <InfoList
-          rows={[
-            ['Đại diện', c.rep],
-            ['Trạng thái', c.active ? 'Đang hoạt động' : 'Tạm đình chỉ'],
-            ['Bản phát hành', myTracks.length],
-          ]}
-        />
-      </section>
-      <SectionBlock title="Nghệ sĩ thuộc danh mục">
-        <div className="card-grid">
-          {roster.map((a) => (
-            <div key={a.id} className="card">
-              <Artwork item={a} />
-              <h3>{a.name}</h3>
+
+      {/* Profile Hero Card */}
+      <section className="pub-hero-card">
+        <div className="pub-hero-main">
+          <div className="pub-hero-avatar">
+            <InitialAvatar name={c.name} src={unitLogo} size={96} />
+          </div>
+          <div className="pub-hero-copy">
+            <div className="pub-hero-badges">
+              <StatusTag code={c.active ? 'active' : 'locked'} />
+              {c.verified ? (
+                <TierPill tone="lime">
+                  <Icon name="check" /> Đã xác minh
+                </TierPill>
+              ) : null}
             </div>
-          ))}
+            <h2>{c.name}</h2>
+            <div className="pub-rep-row">
+              <InitialAvatar name={repName} src={repAvatar} size={32} />
+              <div className="pub-rep-meta">
+                <b>{repName}</b>
+                {repEmail ? <small className="sub">{repEmail}</small> : <small className="sub">Người đại diện đơn vị</small>}
+              </div>
+            </div>
+          </div>
         </div>
+
+        <div className="pub-hero-kpis">
+          <div className="pub-kpi-box">
+            <small>Bản phát hành</small>
+            <strong>{num(myTracks.length)}</strong>
+          </div>
+          <div className="pub-kpi-box">
+            <small>Đã duyệt</small>
+            <strong>{num(approvedCount)}</strong>
+          </div>
+          <div className="pub-kpi-box">
+            <small>Chờ duyệt</small>
+            <strong>{num(pendingCount)}</strong>
+          </div>
+          <div className="pub-kpi-box">
+            <small>Nghệ sĩ</small>
+            <strong>{num(roster.length)}</strong>
+          </div>
+          <div className="pub-kpi-box">
+            <small>Tổng lượt nghe</small>
+            <strong>{num(totalPlays)}</strong>
+          </div>
+        </div>
+      </section>
+
+      <SectionBlock title="Nghệ sĩ thuộc danh mục" count={roster.length}>
+        {roster.length ? (
+          <div className="pub-roster-grid">
+            {roster.map(({ artist, trackCount, plays }) => (
+              <button
+                key={artist.id}
+                type="button"
+                className="pub-artist-card"
+                onClick={() => onOpenDetail?.({ type: 'artist', id: artist.id })}
+              >
+                <div className="pub-artist-avatar">
+                  <InitialAvatar name={artist.name} src={artist.cover} size={96} />
+                </div>
+                <div className="pub-artist-name-row">
+                  <h3 className="cut">{artist.name}</h3>
+                  {artist.verified ? (
+                    <span className="pub-verified-dot" title="Nghệ sĩ đã xác minh">
+                      <Icon name="check" />
+                    </span>
+                  ) : null}
+                </div>
+                <small className="sub">
+                  {trackCount} tác phẩm{plays > 0 ? ` · ${num(plays)} lượt` : ''}
+                </small>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <EmptyState message="Chưa có nghệ sĩ nào thuộc danh mục." />
+        )}
       </SectionBlock>
       <CompanyModal key={editing?.id || 'none'} company={editing} onClose={() => setEditing(null)} />
     </>

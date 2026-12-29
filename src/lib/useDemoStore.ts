@@ -11,11 +11,14 @@ import type {
   Track,
   UserSettings,
 } from '@/lib/types';
+import type { FirestoreSyncPort } from '@/lib/repositories/StoreRepository';
 
 export type ReviewDecision = 'approve' | 'reject' | 'remove';
 
 export interface DemoStoreContextValue {
   data: DemoState;
+  firestoreRepo: FirestoreSyncPort | null;
+  activeUid: string | null;
   mediaURLs: Map<string, string>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -23,9 +26,9 @@ export interface DemoStoreContextValue {
   companyName: (t: Track) => string;
   visibleLists: () => EditorialList[];
   publishedSongs: () => Track[];
-  currentProfile: (role: RoleKey) => { name: string; email: string; gender: string; birthDate: string };
+  currentProfile: (role: RoleKey) => { name: string; email: string; avatarUrl?: string; gender: string; birthDate: string };
   effectiveQualityLabel: (role: RoleKey) => string;
-  saveFiles: (files: Array<[string, File]>) => Promise<Map<string, string>>;
+  saveFiles: (files: Array<[string, File]>, folder?: string) => Promise<Map<string, string>>;
   saveTrack: (track: Track, isNew: boolean, actionLabel: string, role: RoleKey) => void;
   recordPlay: (songId: string) => void;
   reviewTrack: (trackId: string, decision: ReviewDecision, note: string, role: RoleKey) => void;
@@ -57,7 +60,11 @@ export interface DemoStoreContextValue {
   updateSettings: (patch: Partial<UserSettings>, toastMsg?: string) => void;
   updateAccountProfile: (role: RoleKey, profile: AccountProfile) => void;
   toggleFavorite: (trackId: string, role: RoleKey) => void;
-  createUserPlaylist: (name: string, access: PlaylistAccess, role: RoleKey) => void;
+  toggleFollowArtist: (artistId: string) => void;
+  toggleFollowPublisher: (publisherId: string) => void;
+  toggleFollowUser: (targetUid: string, targetName?: string) => void;
+  createUserPlaylist: (name: string, access: PlaylistAccess, role: RoleKey, songIds?: string[]) => void;
+  addSongToPlaylist: (playlistId: string, songId: string, role: RoleKey) => void;
   updateUserPlaylist: (id: string, name: string, access: PlaylistAccess, role: RoleKey) => void;
   exportPersonalData: (role: RoleKey) => void;
   sendFeedback: (kind: string, title: string, reason: string, role: RoleKey) => void;

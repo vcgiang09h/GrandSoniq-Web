@@ -6,12 +6,14 @@ import { DataTable, SearchField } from '@/components/DataTable';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { RowMenu } from '@/components/RowMenu';
-import { EmptyState, PageHeader, SectionBlock, StatusTag } from '@/components/StatusTag';
+import { EmptyState, PageHeader, SectionBlock, StatusTag, TierPill } from '@/components/StatusTag';
+import { ShareSongModal } from '@/features/player/ShareSongModal';
+import type { DetailTarget } from '@/features/detail/types';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
-import { formatDate, matchText, uid } from '@/lib/format';
-import type { Artist } from '@/lib/types';
-import { MediaHero } from '@/features/overview/StudioBlocks';
+import { CLOUDINARY_FOLDERS } from '@/lib/cloudinary';
+import { matchText, num, uid } from '@/lib/format';
+import type { Artist, Track } from '@/lib/types';
 
 export function ArtistModal({ artist, onClose }: { artist: Artist | null; onClose: () => void }) {
   const { role } = useAuth();
@@ -48,7 +50,7 @@ export function ArtistModal({ artist, onClose }: { artist: Artist | null; onClos
         const bitmap = await createImageBitmap(coverFile);
         bitmap.close();
         nextCover = uid();
-        const remoteUrls = await saveFiles([[nextCover, coverFile]]);
+        const remoteUrls = await saveFiles([[nextCover, coverFile]], CLOUDINARY_FOLDERS.avatarsArtists);
         nextCover = remoteUrls.get(nextCover) ?? nextCover;
       }
       saveArtistProfile(
@@ -115,7 +117,7 @@ export function ArtistModal({ artist, onClose }: { artist: Artist | null; onClos
   );
 }
 
-export function ArtistsPage() {
+export function ArtistsPage({ onOpenDetail }: { onOpenDetail?: (target: DetailTarget) => void }) {
   const { query, setQuery } = useAuth();
   const { data } = useDemoStore();
   const [editing, setEditing] = useState<Artist | null>(null);
@@ -126,19 +128,38 @@ export function ArtistsPage() {
     <>
       <PageHeader title="Nghệ sĩ" actions={<SearchField placeholder="Tìm nghệ sĩ" value={query} onChange={setQuery} />} />
       {filtered.length ? (
-        <div className="person-grid">
+        <div className="pub-roster-grid">
           {filtered.map((a) => (
-            <section key={a.id}>
-              {a.hasRealAvatar === false ? <InitialAvatar name={a.name} size={64} /> : <Artwork item={a} />}
-              <h3 className="cut">{a.name}</h3>
+            <article key={a.id} className="pub-artist-card">
+              <button
+                type="button"
+                className="pub-artist-avatar"
+                onClick={() => onOpenDetail?.({ type: 'artist', id: a.id })}
+              >
+                <InitialAvatar name={a.name} src={a.cover} size={96} />
+              </button>
+              <div className="pub-artist-name-row">
+                <button
+                  type="button"
+                  className="title-link cut"
+                  onClick={() => onOpenDetail?.({ type: 'artist', id: a.id })}
+                >
+                  {a.name}
+                </button>
+                {a.verified ? (
+                  <span className="pub-verified-dot" title="Nghệ sĩ đã xác minh">
+                    <Icon name="check" />
+                  </span>
+                ) : null}
+              </div>
               <span className="sub">
-                {a.verified ? 'Đã xác minh' : 'Chưa xác minh'} · {data.tracks.filter((t) => t.artist === a.id).length} tác phẩm
+                {data.tracks.filter((t) => t.artist === a.id).length} tác phẩm
               </span>
               <button type="button" className="btn small" onClick={() => setEditing(a)}>
                 <Icon name="edit" />
                 Sửa hồ sơ
               </button>
-            </section>
+            </article>
           ))}
         </div>
       ) : (
@@ -149,21 +170,28 @@ export function ArtistsPage() {
   );
 }
 
-export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: string) => void }) {
-  const { role, activeArtistId } = useAuth();
-  const { data, artistName, companyName } = useDemoStore();
+export function ProfilePage({
+  onInspectTrack,
+  onOpenDetail,
+}: {
+  onInspectTrack: (trackId: string) => void;
+  onOpenDetail?: (target: DetailTarget) => void;
+}) {
+  const { role, activeArtistId, firebaseUser } = useAuth();
+  const { data, artistName, companyName, currentProfile } = useDemoStore();
   const { playTrack } = useAudio();
   const [editing, setEditing] = useState<Artist | null>(null);
+  const [shareTarget, setShareTarget] = useState<Track | null>(null);
+
+  const profile = currentProfile(role);
   const person = data.artists.find((a) => a.id === activeArtistId) || data.artists[0];
-  const published = data.tracks
-    .filter((t) => t.artist === activeArtistId && t.status === 'approved' && t.kind === 'Bài hát')
+  const allOwn = data.tracks.filter((t) => t.artist === activeArtistId);
+  const published = allOwn
+    .filter((t) => t.status === 'approved' && t.kind === 'Bài hát')
     .sort((a, b) => b.created - a.created);
-  const pending = data.tracks.filter(
-    (t) => t.artist === activeArtistId && (t.status === 'pending' || t.status === 'ready')
-  );
-  const removed = data.tracks.filter(
-    (t) => t.artist === activeArtistId && (t.status === 'removed' || t.status === 'rejected')
-  );
+  const pending = allOwn.filter((t) => t.status === 'pending' || t.status === 'ready');
+  const removed = allOwn.filter((t) => t.status === 'removed' || t.status === 'rejected');
+  const totalPlays = allOwn.reduce((sum, t) => sum + (Number(t.plays) || 0), 0);
 
   if (!person) {
     return (
@@ -174,30 +202,79 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
     );
   }
 
+  const avatarSrc = person.cover || firebaseUser?.photoURL || profile.avatarUrl;
+  const contactEmail = profile.email || firebaseUser?.email || '';
+
   return (
     <>
-      <PageHeader title="Hồ sơ nghệ sĩ" />
-      <MediaHero
-        item={person}
-        label={person.verified ? 'Đã xác minh' : 'Hồ sơ'}
-        title={person.name}
-        description={person.bio}
-        controls={
+      <PageHeader
+        title="Hồ sơ nghệ sĩ"
+        actions={
           <button type="button" className="btn primary" onClick={() => setEditing(person)}>
             <Icon name="edit" />
             Chỉnh hồ sơ
           </button>
         }
       />
-      <SectionBlock title="Bài hát mới nhất">
+
+      {/* Unified Profile Hero Card */}
+      <section className="pub-hero-card">
+        <div className="pub-hero-main">
+          <div className="pub-hero-avatar">
+            <InitialAvatar name={person.name} src={avatarSrc} size={96} />
+          </div>
+          <div className="pub-hero-copy">
+            <div className="pub-hero-badges">
+              <TierPill tone="lime">Nghệ sĩ</TierPill>
+              {person.verified ? (
+                <TierPill tone="lime">
+                  <Icon name="check" /> Đã xác minh
+                </TierPill>
+              ) : (
+                <TierPill>Chưa xác minh</TierPill>
+              )}
+            </div>
+            <h2>{person.name}</h2>
+            {person.bio ? <p className="sub">{person.bio}</p> : null}
+            {contactEmail ? (
+              <div className="pub-rep-row">
+                <InitialAvatar name={profile.name || person.name} src={avatarSrc} size={28} />
+                <div className="pub-rep-meta">
+                  <small className="sub">{contactEmail}</small>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="pub-hero-kpis">
+          <div className="pub-kpi-box">
+            <small>Tổng tác phẩm</small>
+            <strong>{num(allOwn.length)}</strong>
+          </div>
+          <div className="pub-kpi-box">
+            <small>Đã phát hành</small>
+            <strong>{num(published.length)}</strong>
+          </div>
+          <div className="pub-kpi-box">
+            <small>Chờ duyệt</small>
+            <strong>{num(pending.length)}</strong>
+          </div>
+          <div className="pub-kpi-box">
+            <small>Tổng lượt nghe</small>
+            <strong>{num(totalPlays)}</strong>
+          </div>
+        </div>
+      </section>
+
+      <SectionBlock title="Bài hát đã phát hành" count={published.length}>
         <DataTable
           columns={[
             { label: '#', width: 7 },
-            { label: 'Tên bài hát', width: 32 },
-            { label: 'Nhà phát hành', width: 20, cls: 'medium' },
-            { label: 'Ngày cập nhật', width: 15, cls: 'optional' },
-            { label: 'Trạng thái', width: 13, cls: 'medium' },
-            { label: 'Thao tác', width: 13 },
+            { label: 'Tên bài hát', width: 38 },
+            { label: 'Nhà phát hành', width: 24, cls: 'medium' },
+            { label: 'Trạng thái', width: 15, cls: 'medium' },
+            { label: 'Thao tác', width: 16 },
           ]}
           rows={published.map((t, idx) => [
             <span key="idx" className="sub">{idx + 1}</span>,
@@ -210,8 +287,18 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
                 <span className="sub cut">{artistName(t)}</span>
               </div>
             </div>,
-            companyName(t),
-            formatDate(t.created),
+            t.publisher && onOpenDetail ? (
+              <button
+                key="pub"
+                type="button"
+                className="cut title-link"
+                onClick={() => onOpenDetail({ type: 'publisher', id: t.publisher })}
+              >
+                {companyName(t)}
+              </button>
+            ) : (
+              companyName(t)
+            ),
             <StatusTag key="st" code={t.status} />,
             <div key="act" className="row-actions-inline">
               <button type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
@@ -223,6 +310,7 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
                   ...(t.audio || t.id.startsWith('t')
                     ? [{ label: 'Nghe thử', onClick: () => void playTrack(t.id, role) }]
                     : []),
+                  { label: 'Chia sẻ', onClick: () => setShareTarget(t) },
                   ...(role === 'artist' && t.publisher
                     ? [{ label: 'Báo cáo NPH chỉnh sửa', onClick: () => onInspectTrack(t.id) }]
                     : []),
@@ -233,13 +321,12 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
         />
       </SectionBlock>
       {pending.length ? (
-        <SectionBlock title="Tác phẩm chờ duyệt">
+        <SectionBlock title="Tác phẩm chờ duyệt" count={pending.length}>
           <DataTable
             columns={[
-              { label: 'Tên tác phẩm', width: 40 },
-              { label: 'Loại', width: 14, cls: 'optional' },
-              { label: 'Ngày gửi', width: 18, cls: 'medium' },
-              { label: 'Trạng thái', width: 14 },
+              { label: 'Tên tác phẩm', width: 52 },
+              { label: 'Loại', width: 18, cls: 'optional' },
+              { label: 'Trạng thái', width: 16 },
               { label: 'Thao tác', width: 14 },
             ]}
             rows={pending.map((t) => [
@@ -250,7 +337,6 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
                 </button>
               </div>,
               t.kind,
-              formatDate(t.created),
               <StatusTag key="st" code={t.status} />,
               <button key="act" type="button" className="btn small" onClick={() => onInspectTrack(t.id)}>
                 Chi tiết
@@ -260,7 +346,7 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
         </SectionBlock>
       ) : null}
       {removed.length ? (
-        <SectionBlock title="Bài bị gỡ / từ chối">
+        <SectionBlock title="Bài bị gỡ / từ chối" count={removed.length}>
           <DataTable
             columns={[
               { label: 'Tên tác phẩm', width: 40 },
@@ -282,6 +368,7 @@ export function ProfilePage({ onInspectTrack }: { onInspectTrack: (trackId: stri
         </SectionBlock>
       ) : null}
       <ArtistModal key={editing?.id || 'none'} artist={editing} onClose={() => setEditing(null)} />
+      <ShareSongModal open={Boolean(shareTarget)} track={shareTarget} onClose={() => setShareTarget(null)} />
     </>
   );
 }

@@ -8,12 +8,13 @@ import { norm } from '@/lib/format';
 import {
   COLLECTIONS,
   createFirestoreRepository,
+  isRealImageUrl,
   localRepository,
   type AuditMeta,
   type FirestoreSyncPort,
 } from '@/lib/repositories';
 import { toggleFavoriteDoc } from '@/lib/repositories/firestoreRepository';
-import { DEFAULT_SETTINGS } from '@/lib/seedData';
+import { clearStaleLocalSnapshot, createEmptyState, DEFAULT_USER_SETTINGS } from '@/lib/repositories/localRepository';
 import type {
   AccountProfile,
   AdminRole,
@@ -31,34 +32,7 @@ import type {
 import { DemoStoreContext, type DemoStoreContextValue, type ReviewDecision } from '@/lib/useDemoStore';
 
 function createEmptyFirestoreState(): DemoState {
-  return {
-    artists: [],
-    companies: [],
-    genres: [],
-    tracks: [],
-    users: [],
-    reports: [],
-    artistReports: [],
-    lists: [],
-    banners: [],
-    rooms: [],
-    exports: [],
-    orders: [],
-    subscriptions: [],
-    spotlight: '',
-    ranking: [],
-    plans: [
-      { name: 'Khách', preview: 30, ai: 0, quality: '128 kbps' },
-      { name: 'Free', skip: 6, ai: 0, quality: 'Tiêu chuẩn' },
-      { name: 'Premium', ai: 50, quality: 'Lossless' },
-    ],
-    audit: [],
-    accountProfiles: {},
-    favorites: [],
-    userPlaylists: [],
-    userSettings: { ...DEFAULT_SETTINGS },
-    seen: 0,
-  };
+  return createEmptyState();
 }
 
 function isPermissionError(err: unknown): boolean {
@@ -138,6 +112,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, [data.artists, data.lists, data.tracks, firestoreRepo, repository]);
 
+  // Clear any legacy local demo snapshot so only live Firebase data is shown.
+  useEffect(() => {
+    clearStaleLocalSnapshot();
+  }, []);
+
   // Firestore mode: realtime subscriptions & paginated log loading
   useEffect(() => {
     if (!firebaseServices || !firestoreRepo) return;
@@ -145,15 +124,27 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     let unsubStore: (() => void) | null = null;
     let unsubUserDoc: (() => void) | null = null;
     let unsubUsersAdmin: (() => void) | null = null;
+    let unsubFollowArtists: (() => void) | null = null;
+    let unsubFollowPublishers: (() => void) | null = null;
+    let unsubFollowUsers: (() => void) | null = null;
+    let unsubFollowers: (() => void) | null = null;
     let subScopeKey = '';
 
     const cleanupDataSubs = () => {
       unsubStore?.();
       unsubUserDoc?.();
       unsubUsersAdmin?.();
+      unsubFollowArtists?.();
+      unsubFollowPublishers?.();
+      unsubFollowUsers?.();
+      unsubFollowers?.();
       unsubStore = null;
       unsubUserDoc = null;
       unsubUsersAdmin = null;
+      unsubFollowArtists = null;
+      unsubFollowPublishers = null;
+      unsubFollowUsers = null;
+      unsubFollowers = null;
       subScopeKey = '';
     };
 
@@ -194,11 +185,47 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       // Start with safe public/listener-scoped subscription immediately
       startScopedSubscribe(uid ?? undefined, null);
 
-      if (!uid || !fbUser) return;
+      if (!uid || !fbUser) {
+        setData((prev) => ({
+          ...prev,
+          favorites: [],
+          followingArtistIds: [],
+          followingPublisherIds: [],
+          followingUserIds: [],
+          followerUserIds: [],
+          userPlaylists: [],
+          reports: [],
+          artistReports: [],
+          rooms: [],
+          orders: [],
+          subscriptions: [],
+          users: [],
+          audit: [],
+          exports: [],
+          accountProfiles: {},
+          userSettings: { ...DEFAULT_USER_SETTINGS },
+        }));
+        return;
+      }
 
+      unsubFollowArtists = firestoreRepo.subscribeFollowingArtistIds(uid, (ids) => {
+        setData((prev) => ({ ...prev, followingArtistIds: ids }));
+      });
+      unsubFollowPublishers = firestoreRepo.subscribeFollowingPublisherIds(uid, (ids) => {
+        setData((prev) => ({ ...prev, followingPublisherIds: ids }));
+      });
+      unsubFollowUsers = firestoreRepo.subscribeFollowingUserIds(uid, (ids) => {
+        setData((prev) => ({ ...prev, followingUserIds: ids }));
+      });
+      unsubFollowers = firestoreRepo.subscribeFollowerUserIds(uid, (ids) => {
+        setData((prev) => ({ ...prev, followerUserIds: ids }));
+      });
+
+      const baseAvatar = fbUser.photoURL && isRealImageUrl(fbUser.photoURL) ? fbUser.photoURL : undefined;
       const baseProf: AccountProfile = {
         name: fbUser.displayName || fbUser.email?.split('@')[0] || undefined,
         email: fbUser.email || undefined,
+        ...(baseAvatar ? { avatarUrl: baseAvatar } : {}),
       };
       if (baseProf.name || baseProf.email) {
         setData((prev) => ({
@@ -260,11 +287,17 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
             patch.favorites = favRaw.map(String);
           }
           if (raw.settings && typeof raw.settings === 'object') {
-            patch.userSettings = { ...DEFAULT_SETTINGS, ...(raw.settings as Partial<UserSettings>) };
+            patch.userSettings = { ...DEFAULT_USER_SETTINGS, ...(raw.settings as Partial<UserSettings>) };
           }
 
           const nestedProfile =
             raw.profile && typeof raw.profile === 'object' ? (raw.profile as AccountProfile) : {};
+          const rawAvatarCandidate =
+            nestedProfile.avatarUrl ||
+            (typeof raw.avatar_url === 'string' && raw.avatar_url) ||
+            (typeof raw.avatarUrl === 'string' && raw.avatarUrl) ||
+            fbUser.photoURL ||
+            '';
           const mergedProf: AccountProfile = {
             name:
               nestedProfile.name ||
@@ -279,6 +312,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
               (typeof raw.email === 'string' && raw.email) ||
               fbUser.email ||
               undefined,
+            ...(isRealImageUrl(rawAvatarCandidate) ? { avatarUrl: rawAvatarCandidate } : {}),
             gender: nestedProfile.gender,
             birthDate: nestedProfile.birthDate,
           };
@@ -351,22 +385,24 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
           };
           next = { ...next, audit: [entry, ...next.audit] };
         }
-        const saved = repository.persistSnapshot(next);
+        if (!firestoreRepo) {
+          repository.persistSnapshot(next);
+        }
         if (opts?.toast) {
-          showToast(saved ? opts.toast : 'Trình duyệt chỉ giữ thay đổi trong phiên này.');
+          showToast(opts.toast);
         }
         return next;
       });
     },
-    [repository, showToast]
+    [firestoreRepo, repository, showToast]
   );
 
   const saveFiles = useCallback(
-    async (files: Array<[string, File]>): Promise<Map<string, string>> => {
+    async (files: Array<[string, File]>, folder?: string): Promise<Map<string, string>> => {
       if (!files.length) return new Map();
 
       if (firestoreRepo) {
-        const uploaded = await firestoreRepo.uploadMedia(files);
+        const uploaded = await firestoreRepo.uploadMedia(files, folder);
         const urlMap = new Map<string, string>();
         for (const { key, url } of uploaded) {
           urlMap.set(key, url);
@@ -379,7 +415,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         return urlMap;
       }
 
-      const entries = await repository.saveMediaAssets(files);
+      const entries = await repository.saveMediaAssets(files, folder);
       setMediaURLs((prev) => {
         const next = new Map(prev);
         for (const [k, url] of entries) next.set(k, url);
@@ -408,9 +444,12 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     (roleKey: RoleKey) => {
       const r = ROLES[roleKey] || ROLES.guest;
       const saved = data.accountProfiles?.[roleKey] || {};
+      const avatarCandidate =
+        saved.avatarUrl || (roleKey === 'artist' ? data.artists[0]?.cover || undefined : undefined);
       return {
         name: saved.name || (roleKey === 'artist' ? data.artists[0]?.name || r.displayName : r.displayName),
         email: saved.email || r.email || '',
+        avatarUrl: avatarCandidate && isRealImageUrl(avatarCandidate) ? avatarCandidate : undefined,
         gender: saved.gender || 'Chưa cập nhật',
         birthDate: saved.birthDate || '',
       };
@@ -467,8 +506,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       const track = data.tracks.find((t) => t.id === songId);
       if (!track || track.kind !== 'Bài hát' || track.status !== 'approved') return;
       void firestoreRepo.incrementPlayCount(songId).catch(() => undefined);
+      if (activeUid) {
+        void firestoreRepo.recordRecentPlay(activeUid, songId).catch(() => undefined);
+      }
     },
-    [data.tracks, firestoreRepo]
+    [activeUid, data.tracks, firestoreRepo]
   );
 
   const reviewTrack = useCallback(
@@ -927,26 +969,114 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     [activeUid, data.favorites, data.tracks, commit, firebaseServices, firestoreRepo, runRemote, showToast]
   );
 
+  const toggleFollowArtist = useCallback(
+    (artistId: string) => {
+      if (!artistId) return;
+      if (!firestoreRepo || !activeUid) {
+        showToast('Cần đăng nhập để theo dõi nghệ sĩ.');
+        return;
+      }
+      const artist = data.artists.find((a) => a.id === artistId);
+      const exists = (data.followingArtistIds ?? []).includes(artistId);
+      runRemote(
+        firestoreRepo.toggleFollowArtist(activeUid, artistId, exists),
+        exists ? `Đã bỏ theo dõi ${artist?.name || 'nghệ sĩ'}.` : `Đã theo dõi ${artist?.name || 'nghệ sĩ'}.`
+      );
+    },
+    [activeUid, data.artists, data.followingArtistIds, firestoreRepo, runRemote, showToast]
+  );
+
+  const toggleFollowPublisher = useCallback(
+    (publisherId: string) => {
+      if (!publisherId) return;
+      if (!firestoreRepo || !activeUid) {
+        showToast('Cần đăng nhập để theo dõi nhà phát hành.');
+        return;
+      }
+      const pub = data.companies.find((c) => c.id === publisherId);
+      const exists = (data.followingPublisherIds ?? []).includes(publisherId);
+      runRemote(
+        firestoreRepo.toggleFollowPublisher(activeUid, publisherId, exists),
+        exists ? `Đã bỏ theo dõi ${pub?.name || 'nhà phát hành'}.` : `Đã theo dõi ${pub?.name || 'nhà phát hành'}.`
+      );
+    },
+    [activeUid, data.companies, data.followingPublisherIds, firestoreRepo, runRemote, showToast]
+  );
+
+  const toggleFollowUser = useCallback(
+    (targetUid: string, targetName?: string) => {
+      if (!targetUid || targetUid === activeUid) return;
+      if (!firestoreRepo || !activeUid) {
+        showToast('Cần đăng nhập để theo dõi người dùng.');
+        return;
+      }
+      const exists = (data.followingUserIds ?? []).includes(targetUid);
+      runRemote(
+        firestoreRepo.toggleFollowUser(activeUid, targetUid, exists),
+        exists ? `Đã bỏ theo dõi ${targetName || 'người dùng'}.` : `Đã theo dõi ${targetName || 'người dùng'}.`
+      );
+    },
+    [activeUid, data.followingUserIds, firestoreRepo, runRemote, showToast]
+  );
+
   const createUserPlaylist = useCallback(
-    (name: string, access: PlaylistAccess, role: RoleKey) => {
-      const playlist = { id: 'up_' + Date.now(), name, access, songs: [] };
+    (name: string, access: PlaylistAccess, role: RoleKey, songIds: string[] = []) => {
+      const playlist = { id: 'up_' + Date.now(), name, access, songs: songIds };
       if (firestoreRepo) {
         if (!activeUid) {
           showToast('Cần đăng nhập để tạo playlist.');
           return;
         }
-        runRemote(
-          firestoreRepo.saveUserPlaylist(activeUid, playlist, { role, what: 'Tạo playlist', target: name }),
-          'Đã tạo playlist.'
-        );
+        const task = songIds.length
+          ? firestoreRepo.saveUserPlaylistWithSongs(activeUid, playlist, { role, what: 'Tạo playlist AI', target: name })
+          : firestoreRepo.saveUserPlaylist(activeUid, playlist, { role, what: 'Tạo playlist', target: name });
+        runRemote(task, 'Đã tạo playlist.');
         return;
       }
       commit(
         (prev) => ({ ...prev, userPlaylists: [playlist, ...prev.userPlaylists] }),
-        { toast: 'Đã tạo playlist.', audit: { role, what: 'Tạo playlist', target: name } }
+        { toast: 'Đã tạo playlist.', audit: { role, what: songIds.length ? 'Tạo playlist AI' : 'Tạo playlist', target: name } }
       );
     },
     [activeUid, commit, firestoreRepo, runRemote, showToast]
+  );
+
+  const addSongToPlaylist = useCallback(
+    (playlistId: string, songId: string, role: RoleKey) => {
+      const playlist = data.userPlaylists.find((pl) => pl.id === playlistId);
+      if (!playlist) return;
+      if (playlist.songs.includes(songId)) {
+        showToast(`Bài hát đã có trong "${playlist.name}".`);
+        return;
+      }
+      const updated = { ...playlist, songs: [...playlist.songs, songId] };
+      if (firestoreRepo) {
+        if (!activeUid) {
+          showToast('Cần đăng nhập để thêm bài vào playlist.');
+          return;
+        }
+        runRemote(
+          firestoreRepo.saveUserPlaylistWithSongs(activeUid, updated, {
+            role,
+            what: 'Thêm bài vào playlist',
+            target: playlist.name,
+          }),
+          `Đã thêm vào playlist "${playlist.name}".`
+        );
+        return;
+      }
+      commit(
+        (prev) => ({
+          ...prev,
+          userPlaylists: prev.userPlaylists.map((pl) => (pl.id === playlistId ? updated : pl)),
+        }),
+        {
+          toast: `Đã thêm vào playlist "${playlist.name}".`,
+          audit: { role, what: 'Thêm bài vào playlist', target: playlist.name },
+        }
+      );
+    },
+    [activeUid, commit, data.userPlaylists, firestoreRepo, runRemote, showToast]
   );
 
   const updateUserPlaylist = useCallback(
@@ -1306,6 +1436,8 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<DemoStoreContextValue>(
     () => ({
       data,
+      firestoreRepo,
+      activeUid,
       mediaURLs,
       toastMessage,
       showToast,
@@ -1334,7 +1466,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       updateSettings,
       updateAccountProfile,
       toggleFavorite,
+      toggleFollowArtist,
+      toggleFollowPublisher,
+      toggleFollowUser,
       createUserPlaylist,
+      addSongToPlaylist,
       updateUserPlaylist,
       exportPersonalData,
       sendFeedback,
@@ -1352,6 +1488,8 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       data,
+      firestoreRepo,
+      activeUid,
       mediaURLs,
       toastMessage,
       showToast,
@@ -1380,7 +1518,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       updateSettings,
       updateAccountProfile,
       toggleFavorite,
+      toggleFollowArtist,
+      toggleFollowPublisher,
+      toggleFollowUser,
       createUserPlaylist,
+      addSongToPlaylist,
       updateUserPlaylist,
       exportPersonalData,
       sendFeedback,

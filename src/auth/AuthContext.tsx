@@ -16,7 +16,7 @@ import { allowedPagesForRole, isRoleKey, PAGES, ROLES } from '@/auth/permissions
 import { isStrictFirebaseAuth, mapAuthErrorMessage, resolveRoleFromUserDoc, type AuthUserDoc } from '@/auth/roleResolver';
 import { AuthContext, type AuthContextValue, type FirebaseAuthUserInfo } from '@/auth/useAuth';
 import { getFirebaseServices, isFirebaseConfigured } from '@/lib/firebase';
-import { COLLECTIONS } from '@/lib/repositories/converters';
+import { COLLECTIONS, isRealImageUrl } from '@/lib/repositories/converters';
 import { clearLocalSessionToken, ensureDeviceSession } from '@/services/deviceSession';
 import type { PageKey, RoleKey } from '@/lib/types';
 import { useAudio } from '@/lib/useAudio';
@@ -35,12 +35,13 @@ function parseHash(): { mode: 'intro' | 'console'; role: RoleKey; page: PageKey 
 function toAuthUserInfo(user: User, docData?: AuthUserDoc | null): FirebaseAuthUserInfo {
   const managedArtists = docData?.managed_artist_ids ?? docData?.managedArtistIds;
   const firstManaged = Array.isArray(managedArtists) && typeof managedArtists[0] === 'string' ? managedArtists[0] : undefined;
+  const rawAvatar = docData?.avatar_url || docData?.avatarUrl || user.photoURL || '';
   return {
     uid: user.uid,
     email: user.email ?? '',
     displayName:
       docData?.display_name || docData?.displayName || docData?.name || user.displayName || user.email?.split('@')[0] || 'Người dùng',
-    photoURL: user.photoURL || undefined,
+    photoURL: isRealImageUrl(rawAvatar) ? rawAvatar : undefined,
     providerIds: user.providerData.map((p) => p.providerId),
     artistId: docData?.artist_id || docData?.artistId || firstManaged,
     publisherId: docData?.publisher_id || docData?.publisherId,

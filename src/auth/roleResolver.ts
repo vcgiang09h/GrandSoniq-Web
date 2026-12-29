@@ -5,6 +5,8 @@ import type { RoleKey, UserRecord } from '@/lib/types';
 export interface AuthUserDoc extends Partial<UserRecord> {
   display_name?: string;
   displayName?: string;
+  avatar_url?: string;
+  avatarUrl?: string;
   account_status?: string;
   accountStatus?: string;
   isLocked?: boolean;

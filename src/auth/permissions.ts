@@ -142,6 +142,9 @@ export const PAGES: Record<PageKey, [label: string, icon: IconName]> = {
   releases: ['Bản phát hành', 'disc'],
   company: ['Thông tin đơn vị', 'box'],
   top: ['Bảng xếp hạng', 'chart'],
+  'ai-playlist': ['AI Playlist', 'sparkles'],
+  friends: ['Bạn bè & Blend', 'people'],
+  premium: ['Gói Premium', 'crown'],
   settings: ['Cài đặt', 'controls'],
 };
 
@@ -150,19 +153,19 @@ export type NavGroup = { label: string; items: PageKey[] };
 export const NAVIGATION: Record<RoleKey, NavGroup[]> = {
   guest: [
     { label: 'Khám phá', items: ['home', 'top'] },
-    { label: 'Tài khoản', items: ['settings'] },
+    { label: 'Tài khoản', items: ['premium', 'settings'] },
   ],
   free: [
-    { label: 'Nghe nhạc', items: ['home', 'top', 'library', 'rooms'] },
-    { label: 'Tài khoản', items: ['settings'] },
+    { label: 'Nghe nhạc', items: ['home', 'top', 'library', 'ai-playlist', 'friends', 'rooms'] },
+    { label: 'Tài khoản', items: ['profile', 'premium', 'settings'] },
   ],
   premium: [
-    { label: 'Nghe nhạc', items: ['home', 'top', 'library', 'rooms'] },
-    { label: 'Tài khoản', items: ['settings'] },
+    { label: 'Nghe nhạc', items: ['home', 'top', 'library', 'ai-playlist', 'friends', 'rooms'] },
+    { label: 'Tài khoản', items: ['profile', 'premium', 'settings'] },
   ],
   expired: [
-    { label: 'Nghe nhạc', items: ['home', 'top', 'library', 'rooms'] },
-    { label: 'Tài khoản', items: ['settings'] },
+    { label: 'Nghe nhạc', items: ['home', 'top', 'library', 'ai-playlist', 'friends', 'rooms'] },
+    { label: 'Tài khoản', items: ['profile', 'premium', 'settings'] },
   ],
   locked: [{ label: 'Tài khoản', items: ['home', 'settings'] }],
   artist: [
@@ -319,6 +322,10 @@ export function checkPerm(perm: string, roleKey: RoleKey, plans?: TierPlan[]): P
         return { ok: false, reason: 'DAILY_QUOTA_EXCEEDED', msg: 'Gói Free hiện có 0 lượt/ngày.' };
       }
       return { ok: true, msg: `Hạn mức: ${s.effectiveTier === 'premium' ? premPlan.ai : freePlan.ai} lượt/ngày.` };
+    case 'USE_BLEND':
+      if (s.roleKey === 'guest') return { ok: false, reason: 'UNAUTHENTICATED_GUEST', msg: 'Đăng nhập để tạo Taste Blend.' };
+      if (s.isRestrictedFriendsLiveJam) return { ok: false, reason: 'INSUFFICIENT_ROLE', msg: 'Artist/Editor/Admin không dùng Blend cá nhân.' };
+      return { ok: true, msg: 'Được phép phối gu âm nhạc với bạn bè.' };
     case 'MANAGE_OWN_ARTIST_PROFILE':
     case 'SUBMIT_ARTIST_CONTENT':
     case 'VIEW_OWN_ARTIST_ANALYTICS':

@@ -89,7 +89,7 @@ export function UsersPage() {
         ]}
         rows={people.map((u) => [
           <button key={u.id} type="button" className="song-info" onClick={() => openUser(u)}>
-            <Artwork item={{ photo: Number(u.id.slice(-2)) % 6 }} />
+            <Artwork item={{ photo: Number(u.id.slice(-2)) % 6, cover: u.avatarUrl || null, name: u.name }} />
             <span className="grow">
               <b className="cut">{u.name}</b>
               <span className="sub cut">{u.email}</span>

@@ -15,6 +15,7 @@ import { DialogModal, InfoList } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { EmptyState, StatusTag, TierPill } from '@/components/StatusTag';
 import { getFirebaseServices, isFirestoreStoreEnabled } from '@/lib/firebase';
+import { clearSharedSongParamFromUrl, readSharedSongIdFromUrl } from '@/lib/shareLinks';
 import { isPlayable } from '@/lib/trend';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
@@ -32,8 +33,12 @@ import type { PageKey, RoleKey, TrackKind } from '@/lib/types';
 import { OverviewPage } from '@/features/overview/OverviewPage';
 import { TracksPage } from '@/features/catalog/TracksPage';
 import { TopChartsPage } from '@/features/catalog/TopChartsPage';
-import { TrackDetailModal } from '@/features/catalog/TrackDetailModal';
 import { ReleaseFormModal } from '@/features/catalog/ReleaseFormModal';
+import { TrackDetailPage } from '@/features/detail/TrackDetailPage';
+import { PlaylistDetailPage } from '@/features/detail/PlaylistDetailPage';
+import { ArtistDetailPage } from '@/features/detail/ArtistDetailPage';
+import { PublisherDetailPage } from '@/features/detail/PublisherDetailPage';
+import type { DetailTarget } from '@/features/detail/types';
 import { UsersPage } from '@/features/users/UsersPage';
 import { CompanyPage, PublishersPage } from '@/features/users/PublishersPage';
 import { ArtistModal, ArtistsPage, ProfilePage } from '@/features/users/ArtistsPage';
@@ -49,6 +54,12 @@ import { ExportsPage } from '@/features/system/ExportsPage';
 import { AuditPage } from '@/features/system/AuditPage';
 import { LibraryPage } from '@/features/listener/LibraryPage';
 import { SettingsPage } from '@/features/listener/SettingsPage';
+import { UserProfilePage } from '@/features/listener/UserProfilePage';
+import { AiPlaylistPage } from '@/features/ai/AiPlaylistPage';
+import { FriendsPage } from '@/features/social/FriendsPage';
+import { PremiumPage } from '@/features/billing/PremiumPage';
+import { KaraokePlayerModal } from '@/features/player/KaraokePlayerModal';
+import { NowPlayingSidePanel } from '@/features/player/NowPlayingSidePanel';
 
 export function ConsoleLayout() {
   const {
@@ -101,7 +112,41 @@ export function ConsoleLayout() {
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [accountOpen, setAccountOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
-  const [inspectTrackId, setInspectTrackId] = useState<string | null>(null);
+  const [karaokeOpen, setKaraokeOpen] = useState(false);
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [detailStack, setDetailStack] = useState<DetailTarget[]>(() => {
+    const sharedId = readSharedSongIdFromUrl();
+    return sharedId ? [{ type: 'song', id: sharedId }] : [];
+  });
+  const detailTarget = detailStack.length ? detailStack[detailStack.length - 1] : null;
+
+  const openDetail = (target: DetailTarget) => {
+    setDetailStack((prev) => {
+      const top = prev[prev.length - 1];
+      if (top && top.type === target.type && top.id === target.id) return prev;
+      return [...prev, target];
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const setInspectTrackId = (id: string | null) => {
+    if (!id) {
+      setDetailStack([]);
+      return;
+    }
+    const found = data.tracks.find((t) => t.id === id);
+    openDetail({ type: found?.kind === 'Album' ? 'album' : 'song', id });
+  };
+
+  const goBackDetail = () => {
+    setDetailStack((prev) => prev.slice(0, -1));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const navigateClearingDetail = (nextPage: PageKey, nextRole?: RoleKey) => {
+    setDetailStack([]);
+    navigate(nextPage, nextRole);
+  };
   const [releaseModal, setReleaseModal] = useState<{ open: boolean; kind?: TrackKind; editId?: string }>({ open: false });
   const [editArtistId, setEditArtistId] = useState<string | null>(null);
   const [editPlaylistId, setEditPlaylistId] = useState<string | null>(null);
@@ -118,6 +163,13 @@ export function ConsoleLayout() {
   const mainRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    const sharedId = readSharedSongIdFromUrl();
+    if (sharedId && data.tracks.some((t) => t.id === sharedId)) {
+      clearSharedSongParamFromUrl();
+    }
+  }, [data.tracks]);
+
+  useEffect(() => {
     if (!isFirestoreStoreEnabled || !firebaseUser?.uid) return;
     const services = getFirebaseServices();
     if (!services) return;
@@ -132,7 +184,6 @@ export function ConsoleLayout() {
   const s = accessSummary(role);
   const meta = ROLES[role];
   const profile = currentProfile(role);
-  const hasMiniPlayer = !s.isAdminOnly && !s.isLocked;
   const hasUnread =
     isFirestoreStoreEnabled && firebaseUser
       ? unreadNotifCount > 0 || data.audit.some((a) => a.at > data.seen)
@@ -163,10 +214,12 @@ export function ConsoleLayout() {
   );
 
   const activeSong = useMemo(() => {
+    if (!currentSongId) return undefined;
     const cur = playableCatalog.find((t) => t.id === currentSongId);
-    if (isPlayable(cur)) return cur;
-    return playableCatalog.find((t) => isPlayable(t) && t.status === 'approved');
+    return isPlayable(cur) ? cur : undefined;
   }, [currentSongId, playableCatalog]);
+
+  const hasMiniPlayer = !s.isAdminOnly && !s.isLocked && Boolean(activeSong);
 
   const queueTracks = useMemo(
     () => playableCatalog.filter((t) => isPlayable(t) && (t.status === 'approved' || t.id === currentSongId)),
@@ -244,6 +297,50 @@ export function ConsoleLayout() {
     : data.audit.filter((a) => myTracks.some((t) => t.name === a.target) || a.who === meta.displayName).slice(0, 8);
 
   const renderPageContent = () => {
+    if (detailTarget) {
+      if (detailTarget.type === 'song' || detailTarget.type === 'album') {
+        return (
+          <TrackDetailPage
+            key={`${detailTarget.type}-${detailTarget.id}`}
+            trackId={detailTarget.id}
+            onBack={goBackDetail}
+            onEdit={(id) => setReleaseModal({ open: true, editId: id })}
+            onOpenDetail={openDetail}
+          />
+        );
+      }
+      if (detailTarget.type === 'playlist') {
+        return (
+          <PlaylistDetailPage
+            key={`playlist-${detailTarget.id}`}
+            playlistId={detailTarget.id}
+            onBack={goBackDetail}
+            onOpenDetail={openDetail}
+          />
+        );
+      }
+      if (detailTarget.type === 'artist') {
+        return (
+          <ArtistDetailPage
+            key={`artist-${detailTarget.id}`}
+            artistId={detailTarget.id}
+            onBack={goBackDetail}
+            onOpenDetail={openDetail}
+          />
+        );
+      }
+      if (detailTarget.type === 'publisher') {
+        return (
+          <PublisherDetailPage
+            key={`publisher-${detailTarget.id}`}
+            publisherId={detailTarget.id}
+            onBack={goBackDetail}
+            onOpenDetail={openDetail}
+          />
+        );
+      }
+    }
+
     if (role === 'locked' && page !== 'settings') {
       return (
         <OverviewPage
@@ -265,6 +362,7 @@ export function ConsoleLayout() {
         return (
           <OverviewPage
             onInspectTrack={setInspectTrackId}
+            onOpenDetail={openDetail}
             onCreateRelease={(kind) => setReleaseModal({ open: true, kind })}
             onOpenFeedback={() => {
               setFbErr('');
@@ -289,7 +387,13 @@ export function ConsoleLayout() {
       case 'top':
         return <TopChartsPage onInspectTrack={setInspectTrackId} />;
       case 'library':
-        return <LibraryPage />;
+        return <LibraryPage onInspectTrack={setInspectTrackId} onOpenDetail={openDetail} />;
+      case 'ai-playlist':
+        return <AiPlaylistPage onInspectTrack={setInspectTrackId} />;
+      case 'friends':
+        return <FriendsPage onInspectTrack={setInspectTrackId} />;
+      case 'premium':
+        return <PremiumPage />;
       case 'settings':
         return (
           <SettingsPage
@@ -302,19 +406,29 @@ export function ConsoleLayout() {
       case 'users':
         return <UsersPage />;
       case 'publishers':
-        return <PublishersPage />;
+        return <PublishersPage onOpenDetail={openDetail} />;
       case 'company':
-        return <CompanyPage />;
+        return <CompanyPage onOpenDetail={openDetail} />;
       case 'artists':
-        return <ArtistsPage />;
+        return <ArtistsPage onOpenDetail={openDetail} />;
       case 'profile':
-        return <ProfilePage onInspectTrack={setInspectTrackId} />;
+        return role === 'artist' ? (
+          <ProfilePage onInspectTrack={setInspectTrackId} onOpenDetail={openDetail} />
+        ) : (
+          <UserProfilePage onInspectTrack={setInspectTrackId} onOpenDetail={openDetail} />
+        );
       case 'reports':
         return <ReportsPage onInspectTrack={setInspectTrackId} />;
       case 'artist-reports':
         return <ArtistReportsPage onInspectTrack={setInspectTrackId} />;
       case 'curation':
-        return <CurationPage onEditPlaylist={setEditPlaylistId} onOpenSpotlight={() => setSpotlightOpen(true)} />;
+        return (
+          <CurationPage
+            onEditPlaylist={setEditPlaylistId}
+            onOpenSpotlight={() => setSpotlightOpen(true)}
+            onOpenDetail={openDetail}
+          />
+        );
       case 'banners':
         return <BannersPage />;
       case 'tiers':
@@ -333,6 +447,7 @@ export function ConsoleLayout() {
         return (
           <OverviewPage
             onInspectTrack={setInspectTrackId}
+            onOpenDetail={openDetail}
             onCreateRelease={(kind) => setReleaseModal({ open: true, kind })}
             onOpenFeedback={() => {
               setFbErr('');
@@ -369,8 +484,15 @@ export function ConsoleLayout() {
   const editingArtist = editArtistId ? data.artists.find((a) => a.id === editArtistId) || null : null;
   const editingPlaylist = editPlaylistId ? data.lists.find((l) => l.id === editPlaylistId) || null : null;
 
+  const showNowPlayingPanel = hasMiniPlayer && nowPlayingOpen && Boolean(activeSong);
+
   return (
-    <div id="console-app" className={hasMiniPlayer ? '' : 'no-mini'}>
+    <div
+      id="console-app"
+      className={[!hasMiniPlayer ? 'no-mini' : '', showNowPlayingPanel ? 'with-now-playing' : '']
+        .filter(Boolean)
+        .join(' ')}
+    >
       {/* Fixed Topbar */}
       <header id="bar" className={finderOpen ? 'finding' : ''}>
         <button
@@ -556,7 +678,15 @@ export function ConsoleLayout() {
             title={profile.name}
             onClick={() => setAccountOpen(true)}
           >
-            {role === 'artist' && ownArtist ? <Artwork item={ownArtist} /> : <InitialAvatar name={profile.name} size={34} />}
+            <InitialAvatar
+              name={role === 'artist' && ownArtist ? ownArtist.name : profile.name}
+              src={
+                role === 'artist' && ownArtist?.cover
+                  ? ownArtist.cover
+                  : firebaseUser?.photoURL || profile.avatarUrl
+              }
+              size={38}
+            />
           </button>
         </div>
       </header>
@@ -585,8 +715,8 @@ export function ConsoleLayout() {
                     type="button"
                     className="nav-link"
                     data-id={id}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => navigate(id)}
+                    aria-current={!detailTarget && active ? 'page' : undefined}
+                    onClick={() => navigateClearingDetail(id)}
                   >
                     <span className="nav-glyph">
                       <Icon name={active && id === 'home' ? 'wave' : glyph} />
@@ -716,11 +846,30 @@ export function ConsoleLayout() {
                 <button
                   type="button"
                   className="icon-btn"
+                  title="Lời Karaoke & Điều khiển"
+                  aria-label="Lời Karaoke & Điều khiển"
+                  onClick={() => setKaraokeOpen(true)}
+                >
+                  <Icon name="mic" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
                   title="Danh sách chờ"
                   aria-label="Danh sách chờ"
                   onClick={() => setQueueOpen(true)}
                 >
                   <Icon name="queue" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={nowPlayingOpen ? 'Ẩn màn hình Canvas & lời' : 'Mở màn hình Canvas & lời'}
+                  aria-label="Màn hình Canvas và lời bài hát"
+                  aria-pressed={nowPlayingOpen}
+                  onClick={() => setNowPlayingOpen((v) => !v)}
+                >
+                  <Icon name="panelRight" />
                 </button>
               </div>
             </>
@@ -837,14 +986,46 @@ export function ConsoleLayout() {
       </DialogModal>
 
       <DialogModal open={accountOpen} title="Tài khoản" onClose={() => setAccountOpen(false)}>
+        <div className="account-modal-hero">
+          <div className="pub-hero-avatar">
+            <InitialAvatar
+              name={role === 'artist' && ownArtist ? ownArtist.name : profile.name}
+              src={
+                role === 'artist' && ownArtist?.cover
+                  ? ownArtist.cover
+                  : firebaseUser?.photoURL || profile.avatarUrl
+              }
+              size={76}
+            />
+          </div>
+          <div className="pub-hero-copy">
+            <div className="pub-hero-badges">
+              <TierPill tone="lime">{meta.label}</TierPill>
+              <StatusTag code={s.isLocked ? 'locked' : s.isExpired ? 'expired' : 'active'} />
+            </div>
+            <h3>{profile.name}</h3>
+            <small className="sub">{profile.email || 'Chưa đăng nhập'}</small>
+          </div>
+        </div>
         <InfoList
           rows={[
-            ['Tên hiển thị', profile.name],
-            ['Email', profile.email || 'Chưa đăng nhập'],
-            ['Vai trò', meta.label],
+            ['Giới tính', profile.gender || 'Chưa cập nhật'],
+            ['Ngày sinh', profile.birthDate || 'Chưa cập nhật'],
           ]}
         />
         <div className="modal-actions">
+          {allowedPagesForRole(role).includes('profile') ? (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setAccountOpen(false);
+                navigate('profile');
+              }}
+            >
+              Xem hồ sơ
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn"
@@ -928,12 +1109,6 @@ export function ConsoleLayout() {
         </form>
       </DialogModal>
 
-      <TrackDetailModal
-        trackId={inspectTrackId}
-        onClose={() => setInspectTrackId(null)}
-        onEdit={(id) => setReleaseModal({ open: true, editId: id })}
-      />
-
       <ReleaseFormModal
         open={releaseModal.open}
         initialKind={releaseModal.kind}
@@ -944,6 +1119,21 @@ export function ConsoleLayout() {
       <ArtistModal key={editingArtist?.id || 'no-artist'} artist={editingArtist} onClose={() => setEditArtistId(null)} />
       <PlaylistEditModal key={editingPlaylist?.id || 'no-list'} list={editingPlaylist} onClose={() => setEditPlaylistId(null)} />
       <SpotlightModal open={spotlightOpen} onClose={() => setSpotlightOpen(false)} />
+      <KaraokePlayerModal
+        open={karaokeOpen}
+        track={activeSong}
+        queueTracks={queueTracks}
+        onClose={() => setKaraokeOpen(false)}
+      />
+      <NowPlayingSidePanel
+        open={showNowPlayingPanel}
+        track={activeSong}
+        queueTracks={queueTracks}
+        onClose={() => setNowPlayingOpen(false)}
+        onOpenKaraoke={() => setKaraokeOpen(true)}
+        onInspectTrack={setInspectTrackId}
+        onOpenDetail={openDetail}
+      />
     </div>
   );
 }

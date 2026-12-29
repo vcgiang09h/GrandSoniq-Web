@@ -1,15 +1,16 @@
 import { useMemo } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { accessSummary } from '@/auth/permissions';
-import { Artwork, PlayArt } from '@/components/Artwork';
-import { DataTable, PeriodPicker } from '@/components/DataTable';
+import { Artwork } from '@/components/Artwork';
+import { PeriodPicker } from '@/components/DataTable';
 import { Icon } from '@/components/Icons';
 import { PerformanceChart } from '@/components/PerformanceChart';
-import { EmptyState, PageHeader, SectionBlock, StatusTag, TierPill } from '@/components/StatusTag';
+import { EmptyState, PageHeader, SectionBlock } from '@/components/StatusTag';
 import { exportTrendCsv } from '@/lib/trend';
 import { useDemoStore } from '@/lib/useDemoStore';
-import { formatDate, num } from '@/lib/format';
+import { num } from '@/lib/format';
 import type { PageKey, TrackKind } from '@/lib/types';
+import type { DetailTarget } from '@/features/detail/types';
+import { ListenerHomeSection } from '@/features/overview/ListenerHomeSection';
 import {
   MediaHero,
   PeopleRank,
@@ -21,6 +22,7 @@ import {
 
 export function OverviewPage({
   onInspectTrack,
+  onOpenDetail,
   onCreateRelease,
   onOpenFeedback,
   onEditArtist,
@@ -28,6 +30,7 @@ export function OverviewPage({
   onOpenSpotlight,
 }: {
   onInspectTrack: (trackId: string) => void;
+  onOpenDetail?: (target: DetailTarget) => void;
   onCreateRelease: (kind?: TrackKind) => void;
   onOpenFeedback: () => void;
   onEditArtist: (artistId: string) => void;
@@ -35,7 +38,7 @@ export function OverviewPage({
   onOpenSpotlight: () => void;
 }) {
   const { role, period, setPeriod, navigate, setFilter, openAccessModal, activeArtistId, activePublisherId } = useAuth();
-  const { data, artistName, companyName, visibleLists, currentProfile, effectiveQualityLabel } = useDemoStore();
+  const { data, visibleLists, currentProfile } = useDemoStore();
 
   const myTracks = useMemo(
     () =>
@@ -143,8 +146,21 @@ export function OverviewPage({
         >
           <div className="studio-ranks">
             <TopSongsCard role={role} period={period} myTracks={myTracks} onInspect={onInspectTrack} onNavigateTop={() => navigate('top')} />
-            <PeopleRank role={role} period={period} myTracks={myTracks} onNavigate={(p) => navigate(p)} />
-            <PeopleRank role={role} period={period} myTracks={myTracks} companies onNavigate={(p) => navigate(p)} />
+            <PeopleRank
+              role={role}
+              period={period}
+              myTracks={myTracks}
+              onNavigate={(p) => navigate(p)}
+              onInspectPerson={(id) => onOpenDetail?.({ type: 'artist', id })}
+            />
+            <PeopleRank
+              role={role}
+              period={period}
+              myTracks={myTracks}
+              companies
+              onNavigate={(p) => navigate(p)}
+              onInspectCompany={(id) => onOpenDetail?.({ type: 'publisher', id })}
+            />
           </div>
         </SectionBlock>
       </>
@@ -182,7 +198,13 @@ export function OverviewPage({
         >
           <div className="studio-ranks">
             <TopSongsCard role={role} period={period} myTracks={myTracks} onInspect={onInspectTrack} onNavigateTop={() => navigate('top')} />
-            <PeopleRank role={role} period={period} myTracks={myTracks} onNavigate={(p) => navigate(p)} />
+            <PeopleRank
+              role={role}
+              period={period}
+              myTracks={myTracks}
+              onNavigate={(p) => navigate(p)}
+              onInspectPerson={(id) => onOpenDetail?.({ type: 'artist', id })}
+            />
             <StatusPanel myTracks={myTracks} onFilterRelease={handleFilterRelease} onNavigateReleases={() => navigate('releases')} />
           </div>
         </SectionBlock>
@@ -313,125 +335,12 @@ export function OverviewPage({
     );
   }
 
-  // Listener Home (guest, free, premium, expired)
-  const s = accessSummary(role);
-  const p = currentProfile(role);
-  const freePlan = data.plans[1];
-  const premPlan = data.plans[2];
-  const quality = effectiveQualityLabel(role);
-  const aiLimit = s.effectiveTier === 'premium' ? premPlan.ai : s.roleKey === 'guest' ? 0 : freePlan.ai;
-  const skipText = s.effectiveTier === 'premium' ? 'Không giới hạn' : s.roleKey === 'guest' ? 'Đăng nhập để dùng' : `${freePlan.skip} lượt/ngày`;
-  const note = s.isExpired
-    ? 'Gói Premium của bạn đã hết hạn nên tài khoản đang áp dụng quyền lợi của gói Free. Gia hạn để mở lại Lossless và không quảng cáo.'
-    : s.roleKey === 'guest'
-      ? 'Bạn đang nghe ở chế độ Khách (nghe thử 30 giây mỗi bài). Đăng nhập để nghe trọn bài và lưu playlist yêu thích.'
-      : s.effectiveTier === 'premium'
-        ? 'Bạn đang tận hưởng đầy đủ quyền lợi Premium: Lossless, không quảng cáo, tải ngoại tuyến và tạo phòng nghe chung.'
-        : 'Bạn đang sử dụng gói Free. Có thể nâng cấp Premium bất cứ lúc nào trong phần Cài đặt.';
-  const approvedSongs = data.tracks.filter((t) => t.status === 'approved' && t.kind === 'Bài hát');
-
+  // Listener Home (guest, free, premium, expired) — NhacCuaTui-inspired layout
   return (
-    <>
-      <PageHeader
-        title={s.roleKey === 'guest' ? 'Khám phá âm nhạc' : `Xin chào, ${p.name}`}
-        actions={
-          s.roleKey === 'guest' ? (
-            <button type="button" className="btn primary" onClick={() => openAccessModal()}>
-              Đăng nhập
-            </button>
-          ) : (
-            <>
-              <button type="button" className="btn" onClick={onOpenFeedback}>
-                Gửi góp ý
-              </button>
-              <button type="button" className="btn" onClick={() => navigate('settings')}>
-                <Icon name="controls" />
-                Cài đặt
-              </button>
-            </>
-          )
-        }
-      />
-      <p className="role-note">{note}</p>
-      <div className="rbac-summary">
-        <div className="rbac-kpi">
-          <small>Gói hiện tại</small>
-          <strong>{s.roleKey === 'guest' ? 'Khách' : s.effectiveTier === 'premium' ? 'Premium' : 'Free'}</strong>
-        </div>
-        <div className="rbac-kpi">
-          <small>Chất lượng phát</small>
-          <strong>{quality}</strong>
-        </div>
-        <div className="rbac-kpi">
-          <small>Lượt bỏ qua / ngày</small>
-          <strong>{skipText}</strong>
-        </div>
-        <div className="rbac-kpi">
-          <small>AI Playlist / ngày</small>
-          <strong>{aiLimit} lượt</strong>
-        </div>
-      </div>
-
-      <SectionBlock
-        title="Đang thịnh hành"
-        action={
-          <button type="button" className="link" onClick={() => navigate('top')}>
-            Xem bảng xếp hạng
-          </button>
-        }
-      >
-        <DataTable
-          columns={[
-            { label: 'Tên bản phát hành', width: 28 },
-            { label: 'Loại', width: 12, cls: 'optional' },
-            { label: 'Nhà phát hành', width: 18, cls: 'medium' },
-            { label: 'Ngày gửi', width: 14, cls: 'optional' },
-            { label: 'Trạng thái', width: 13, cls: 'medium' },
-            { label: 'Thao tác', width: 15 },
-          ]}
-          rows={approvedSongs.map((t) => [
-            <div className="song-info" key={t.id}>
-              <PlayArt item={t} role={role} />
-              <div className="grow">
-                <button type="button" className="cut title-link" onClick={() => onInspectTrack(t.id)}>
-                  {t.name}
-                </button>
-                <span className="sub cut">{artistName(t)}</span>
-              </div>
-            </div>,
-            t.kind,
-            companyName(t),
-            formatDate(t.created),
-            <StatusTag code={t.status} key="st" />,
-            <button type="button" className="btn small" key="act" onClick={() => onInspectTrack(t.id)}>
-              Chi tiết
-            </button>,
-          ])}
-        />
-      </SectionBlock>
-
-      <SectionBlock title="Tin tức & nổi bật">
-        <div className="banner-grid">
-          {data.banners
-            .filter((b) => b.active)
-            .map((b) => (
-              <article key={b.id} className="banner-card">
-                <TierPill tone="lime">
-                  {b.targetType === 'news'
-                    ? 'TIN TỨC'
-                    : b.targetType === 'playlist'
-                      ? 'PLAYLIST'
-                      : b.targetType === 'album'
-                        ? 'ALBUM'
-                        : 'BÀI HÁT'}
-                </TierPill>
-                <h3>{b.title}</h3>
-                <p className="room-meta">{b.subtitle}</p>
-                {b.hasAttachment ? <TierPill>{b.attachmentName}</TierPill> : null}
-              </article>
-            ))}
-        </div>
-      </SectionBlock>
-    </>
+    <ListenerHomeSection
+      onInspectTrack={onInspectTrack}
+      onOpenDetail={onOpenDetail}
+      onOpenFeedback={onOpenFeedback}
+    />
   );
 }

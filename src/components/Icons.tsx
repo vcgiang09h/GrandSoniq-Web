@@ -180,5 +180,50 @@ function renderPath(name: IconName) {
       );
     case 'up':
       return <path d="m6 15 6-6 6 6" />;
+    case 'sparkles':
+      return (
+        <>
+          <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z" />
+          <path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z" />
+        </>
+      );
+    case 'heart':
+      return (
+        <path d="M12 20.4s-7.4-4.6-9.3-9.1C1.3 7.8 3.6 4.5 7 4.5c2 0 3.6 1 5 2.7 1.4-1.7 3-2.7 5-2.7 3.4 0 5.7 3.3 4.3 6.8-1.9 4.5-9.3 9.1-9.3 9.1Z" />
+      );
+    case 'timer':
+      return (
+        <>
+          <circle cx="12" cy="13" r="8" />
+          <path d="M12 9v4l2.8 1.8M9 2h6m-3 0v3" />
+        </>
+      );
+    case 'share':
+      return (
+        <>
+          <circle cx="18" cy="5" r="2.5" />
+          <circle cx="6" cy="12" r="2.5" />
+          <circle cx="18" cy="19" r="2.5" />
+          <path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" />
+        </>
+      );
+    case 'crown':
+      return <path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4Zm2 3h14" />;
+    case 'comment':
+      return <path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-3.8A8 8 0 1 1 21 12Z" />;
+    case 'lock':
+      return (
+        <>
+          <rect x="4" y="10" width="16" height="11" rx="2.5" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+        </>
+      );
+    case 'panelRight':
+      return (
+        <>
+          <rect x="3" y="4" width="18" height="16" rx="2.5" />
+          <path d="M14 4v16" />
+        </>
+      );
   }
 }
