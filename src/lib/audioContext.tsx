@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  capPreviewDuration,
+  clampPreviewSeekSeconds,
+  resolveGuestPreviewSeconds,
+} from '@/auth/permissions';
+import { isFirebaseConfigured } from '@/lib/firebase';
 import { getTrackAudioSource } from '@/lib/mediaDb';
 import { isPlayable } from '@/lib/trend';
 import type { RoleKey, Track } from '@/lib/types';
@@ -6,7 +12,8 @@ import { AudioEngineContext, type AudioContextValue } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 
 export function AudioProvider({ children }: { children: React.ReactNode }) {
-  const { data, mediaURLs, publishedSongs, showToast, recordPlay } = useDemoStore();
+  const { data, activeUid, mediaURLs, publishedSongs, showToast, recordPlay } = useDemoStore();
+  const guestPreviewSeconds = resolveGuestPreviewSeconds(data.plans);
 
   const introAudioRef = useRef<HTMLAudioElement | null>(null);
   const playerAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -39,6 +46,22 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     playerStateRef.current = { currentSongId, playerLoop };
   }, [currentSongId, playerLoop]);
 
+  const activeUidRef = useRef(activeUid);
+  const plansRef = useRef(data.plans);
+  const guestPreviewSecondsRef = useRef(guestPreviewSeconds);
+  const playerRoleRef = useRef<RoleKey>('guest');
+
+  useEffect(() => {
+    activeUidRef.current = activeUid;
+    plansRef.current = data.plans;
+    guestPreviewSecondsRef.current = guestPreviewSeconds;
+  }, [activeUid, data.plans, guestPreviewSeconds]);
+
+  const isPlayerGuestLimited = useCallback(
+    () => playerRoleRef.current === 'guest' || (isFirebaseConfigured && !activeUidRef.current),
+    []
+  );
+
   const roleTracks = useCallback(() => data.tracks, [data.tracks]);
 
   const toggleSample = useCallback(
@@ -63,6 +86,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         audio.src = src;
         setIntroCurrentTime(0);
         setIntroDuration(item.duration || 24);
+      } else if (!activeUidRef.current && audio.currentTime >= guestPreviewSecondsRef.current) {
+        audio.currentTime = 0;
+        setIntroCurrentTime(0);
       }
       try {
         await audio.play();
@@ -98,12 +124,23 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     [toggleSample]
   );
 
-  const seekSample = useCallback((seconds: number) => {
-    const audio = introAudioRef.current;
-    if (!audio) return;
-    audio.currentTime = seconds;
-    setIntroCurrentTime(seconds);
-  }, []);
+  const seekSample = useCallback(
+    (seconds: number) => {
+      const audio = introAudioRef.current;
+      if (!audio) return;
+      const { seconds: safeSec, clamped, limit } = clampPreviewSeekSeconds(
+        seconds,
+        !activeUidRef.current,
+        plansRef.current
+      );
+      audio.currentTime = safeSec;
+      setIntroCurrentTime(safeSec);
+      if (clamped) {
+        showToast(`Tài khoản chưa đăng nhập chỉ nghe thử tối đa ${limit} giây.`);
+      }
+    },
+    [showToast]
+  );
 
   const closeSample = useCallback(() => {
     const audio = introAudioRef.current;
@@ -120,6 +157,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
 
   const playTrack = useCallback(
     async (id: string, role: RoleKey) => {
+      playerRoleRef.current = role;
       if (role === 'locked') {
         showToast('Tài khoản đang bị tạm khóa.');
         return;
@@ -138,11 +176,15 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         showToast('Tệp chưa có trên thiết bị này.');
         return;
       }
+      const guestLimited = role === 'guest' || (isFirebaseConfigured && !activeUidRef.current);
       if (playerStateRef.current.currentSongId !== id || audio.src !== src) {
         setCurrentSongId(id);
         audio.src = src;
         setPlayerCurrentTime(0);
         setPlayerDuration(item.duration || 24);
+      } else if (guestLimited && audio.currentTime >= guestPreviewSecondsRef.current) {
+        audio.currentTime = 0;
+        setPlayerCurrentTime(0);
       }
       try {
         await audio.play();
@@ -158,6 +200,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
 
   const stepTrack = useCallback(
     (offset: number, role: RoleKey) => {
+      playerRoleRef.current = role;
       const list = roleTracks().filter(
         (t) => isPlayable(t) && (t.status === 'approved' || t.id === playerStateRef.current.currentSongId)
       );
@@ -187,11 +230,15 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         setCurrentSongId(track.id);
         audio.src = src;
       }
-      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : track.duration || 24;
-      audio.currentTime = fraction * dur;
-      setPlayerCurrentTime(audio.currentTime);
+      const guestLimited = isPlayerGuestLimited();
+      const rawDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : track.duration || 24;
+      const dur = capPreviewDuration(rawDur, guestLimited, plansRef.current);
+      const desired = Math.max(0, Math.min(fraction, 1)) * dur;
+      const { seconds: safeSec } = clampPreviewSeekSeconds(desired, guestLimited, plansRef.current);
+      audio.currentTime = safeSec;
+      setPlayerCurrentTime(safeSec);
     },
-    [mediaURLs, showToast]
+    [isPlayerGuestLimited, mediaURLs, showToast]
   );
 
   const setPlayerVolume = useCallback((vol: number) => {
@@ -264,7 +311,18 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     introAudioRef.current = ia;
     const onPlay = () => setIntroPlaying(true);
     const onPause = () => setIntroPlaying(false);
-    const onTime = () => setIntroCurrentTime(ia.currentTime);
+    const onTime = () => {
+      const limit = guestPreviewSecondsRef.current;
+      if (!activeUidRef.current && ia.currentTime >= limit) {
+        ia.pause();
+        ia.currentTime = 0;
+        setIntroPlaying(false);
+        setIntroCurrentTime(0);
+        showToast(`Đã hết ${limit} giây nghe thử. Đăng nhập để nghe trọn vẹn bài hát.`);
+        return;
+      }
+      setIntroCurrentTime(ia.currentTime);
+    };
     const onMeta = () => {
       if (Number.isFinite(ia.duration) && ia.duration > 0) setIntroDuration(ia.duration);
     };
@@ -288,7 +346,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       ia.removeEventListener('loadedmetadata', onMeta);
       ia.removeEventListener('ended', onEnded);
     };
-  }, [stepSample]);
+  }, [showToast, stepSample]);
 
   useEffect(() => {
     if (typeof Audio === 'undefined') return;
@@ -300,7 +358,18 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     }
     const onPlay = () => setPlayerPlaying(true);
     const onPause = () => setPlayerPlaying(false);
-    const onTime = () => setPlayerCurrentTime(pa.currentTime);
+    const onTime = () => {
+      const limit = guestPreviewSecondsRef.current;
+      if (isPlayerGuestLimited() && pa.currentTime >= limit) {
+        pa.pause();
+        pa.currentTime = 0;
+        setPlayerPlaying(false);
+        setPlayerCurrentTime(0);
+        showToast(`Khách chỉ nghe thử ${limit} giây. Đăng nhập để nghe toàn bài.`);
+        return;
+      }
+      setPlayerCurrentTime(pa.currentTime);
+    };
     const onMeta = () => {
       if (Number.isFinite(pa.duration) && pa.duration > 0) setPlayerDuration(pa.duration);
     };
@@ -319,7 +388,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
       pa.removeEventListener('loadedmetadata', onMeta);
       pa.removeEventListener('ended', onEnded);
     };
-  }, []);
+  }, [isPlayerGuestLimited, showToast]);
 
   const value = useMemo<AudioContextValue>(
     () => ({

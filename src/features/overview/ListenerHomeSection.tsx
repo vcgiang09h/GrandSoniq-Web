@@ -2,22 +2,15 @@ import { useMemo, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
 import { accessSummary } from '@/auth/permissions';
 import { Artwork, InitialAvatar } from '@/components/Artwork';
+import { GenreShowcaseGrid } from '@/components/GenreShowcaseGrid';
 import { Icon } from '@/components/Icons';
 import { EmptyState, SectionBlock, TierPill } from '@/components/StatusTag';
 import { TrackListTable } from '@/components/TrackListTable';
 import { num } from '@/lib/format';
+import { resolveGenreCatalog, toGenreDetailTarget } from '@/lib/genres';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { DetailTarget } from '@/features/detail/types';
-
-const GENRE_ACCENTS = [
-  'linear-gradient(135deg, #1b4d3e, #2a6f59)',
-  'linear-gradient(135deg, #3c2a5d, #6842a1)',
-  'linear-gradient(135deg, #5c2e2e, #8d4338)',
-  'linear-gradient(135deg, #1e425f, #2d6c91)',
-  'linear-gradient(135deg, #4b4720, #7c752b)',
-  'linear-gradient(135deg, #4f2546, #82386c)',
-];
 
 /**
  * Trang chủ người nghe lấy cảm hứng từ bố cục Sections của NhacCuaTui.com:
@@ -43,7 +36,6 @@ export function ListenerHomeSection({
   const { currentSongId, playerPlaying, playTrack } = useAudio();
 
   const [bannerIdx, setBannerIdx] = useState(0);
-  const [selectedGenre, setSelectedGenre] = useState('all');
 
   const s = accessSummary(role);
   const p = currentProfile(role);
@@ -96,10 +88,10 @@ export function ListenerHomeSection({
     [data.banners]
   );
 
-  const filteredSongs = useMemo(() => {
-    if (selectedGenre === 'all') return approvedSongs;
-    return approvedSongs.filter((t) => (t.genre || '').toLowerCase() === selectedGenre.toLowerCase());
-  }, [approvedSongs, selectedGenre]);
+  const genreCatalog = useMemo(
+    () => resolveGenreCatalog(data.genres, approvedSongs, data.artists),
+    [approvedSongs, data.artists, data.genres]
+  );
 
   const heroTrack = topChart[0];
   const heroBanner = activeBanners.length > 0 ? activeBanners[bannerIdx % activeBanners.length] : null;
@@ -281,35 +273,13 @@ export function ListenerHomeSection({
         </SectionBlock>
       ) : null}
 
-      {/* 3. Chủ đề & Thể loại (Interactive Genre Tiles) */}
-      {data.genres.length ? (
-        <SectionBlock
-          title="Chủ đề & Thể loại"
-          action={
-            selectedGenre !== 'all' ? (
-              <button type="button" className="link" onClick={() => setSelectedGenre('all')}>
-                Bỏ lọc
-              </button>
-            ) : undefined
-          }
-        >
-          <div className="nct-genre-grid">
-            {data.genres.slice(0, 6).map((g, i) => {
-              const active = selectedGenre === g.name;
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  className={`nct-genre-tile ${active ? 'active' : ''}`}
-                  style={{ background: GENRE_ACCENTS[i % GENRE_ACCENTS.length] }}
-                  onClick={() => setSelectedGenre(active ? 'all' : g.name)}
-                >
-                  <b>{g.name}</b>
-                  <small>{active ? 'Đang lọc' : 'Khám phá'}</small>
-                </button>
-              );
-            })}
-          </div>
+      {/* 3. Chủ đề & Thể loại (Showcase Grid theo mẫu) */}
+      {genreCatalog.length ? (
+        <SectionBlock title="Chủ đề & Thể loại">
+          <GenreShowcaseGrid
+            genres={genreCatalog}
+            onSelectGenre={(g) => onOpenDetail?.(toGenreDetailTarget(g))}
+          />
         </SectionBlock>
       ) : null}
 
@@ -387,10 +357,10 @@ export function ListenerHomeSection({
         </SectionBlock>
       ) : null}
 
-      {/* 6. Đang thịnh hành (Spotify-style Track List filtered by Genre) */}
+      {/* 6. Đang thịnh hành (Spotify-style Track List) */}
       <SectionBlock
-        title={selectedGenre === 'all' ? 'Đang thịnh hành' : `Đang thịnh hành · ${selectedGenre}`}
-        count={filteredSongs.length}
+        title="Đang thịnh hành"
+        count={approvedSongs.length}
         action={
           <button type="button" className="link" onClick={() => navigate('top')}>
             Xem bảng xếp hạng
@@ -398,9 +368,12 @@ export function ListenerHomeSection({
         }
       >
         <TrackListTable
-          tracks={filteredSongs}
+          tracks={approvedSongs}
           onInspectTrack={onInspectTrack}
-          emptyMessage="Chưa có bài hát thuộc thể loại này."
+          onBrowseGenre={(track) =>
+            onOpenDetail?.(toGenreDetailTarget({ id: track.genreId, name: track.genre }))
+          }
+          emptyMessage="Chưa có bài hát được phát hành."
         />
       </SectionBlock>
     </div>

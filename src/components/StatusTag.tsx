@@ -14,11 +14,13 @@ export function StatusTag({ code }: { code: string }) {
 export function TierPill({
   children,
   tone = '',
+  className = '',
 }: {
   children: React.ReactNode;
   tone?: '' | 'lime' | 'bad' | 'warn' | 'info';
+  className?: string;
 }) {
-  return <span className={`tier-pill ${tone}`}>{children}</span>;
+  return <span className={`tier-pill ${tone} ${className}`.trim()}>{children}</span>;
 }
 
 export function EmptyState({ message = 'Không có kết quả phù hợp.' }: { message?: string }) {

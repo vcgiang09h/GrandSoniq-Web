@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { capPreviewDuration } from '@/auth/permissions';
 import { useAuth } from '@/auth/useAuth';
 import { Artwork } from '@/components/Artwork';
 import { Icon } from '@/components/Icons';
 import { EmptyState, TierPill } from '@/components/StatusTag';
 import { ShareSongModal } from '@/features/player/ShareSongModal';
 import { formatTime, num } from '@/lib/format';
+import { toGenreDetailTarget } from '@/lib/genres';
 import { isRealImageUrl } from '@/lib/repositories/converters';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
@@ -64,7 +66,8 @@ export function NowPlayingSidePanel({
 
   const lyrics = useMemo(() => parseSyncedLyrics(track?.lyrics), [track?.lyrics]);
 
-  const duration = track && track.id === currentSongId && playerDuration > 0 ? playerDuration : track?.duration || 24;
+  const rawDuration = track && track.id === currentSongId && playerDuration > 0 ? playerDuration : track?.duration || 24;
+  const duration = capPreviewDuration(rawDuration, role === 'guest', data.plans);
   const elapsed = track && track.id === currentSongId ? Math.min(playerCurrentTime, duration) : 0;
   const isPlaying = Boolean(track && track.id === currentSongId && playerPlaying);
 
@@ -124,7 +127,19 @@ export function NowPlayingSidePanel({
         {/* Header */}
         <header className="np-head">
           <div className="np-head-title">
-            <span className="cut">{track.genre || 'Đang phát'}</span>
+            {track.genre && onOpenDetail ? (
+              <button
+                type="button"
+                className="sp-genre-link cut"
+                onClick={() =>
+                  onOpenDetail(toGenreDetailTarget({ id: track.genreId, name: track.genre }))
+                }
+              >
+                {track.genre}
+              </button>
+            ) : (
+              <span className="cut">{track.genre || 'Đang phát'}</span>
+            )}
             {hasRealCanvas ? <TierPill tone="lime">CANVAS</TierPill> : null}
           </div>
           <div className="np-head-actions">
@@ -301,23 +316,41 @@ export function NowPlayingSidePanel({
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              className="np-artist-body"
-              style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 0, padding: 0, cursor: 'pointer', color: 'inherit' }}
-              onClick={() => {
-                if (artistObj && onOpenDetail) onOpenDetail({ type: 'artist', id: artistObj.id });
-                else onInspectTrack(track.id);
-              }}
-            >
+            <div className="np-artist-body">
               {artistObj ? <Artwork item={artistObj} /> : <Artwork item={track} />}
               <div className="grow">
-                <b className="cut">{artistName(track)}</b>
+                <button
+                  type="button"
+                  className="sp-genre-link cut"
+                  style={{ fontWeight: 680 }}
+                  onClick={() => {
+                    if (artistObj && onOpenDetail) onOpenDetail({ type: 'artist', id: artistObj.id });
+                    else onInspectTrack(track.id);
+                  }}
+                >
+                  {artistName(track)}
+                </button>
                 <small className="sub">
-                  {num(track.plays)} lượt nghe · {track.genre}
+                  {num(track.plays)} lượt nghe
+                  {track.genre && onOpenDetail ? (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        className="sp-genre-link"
+                        onClick={() =>
+                          onOpenDetail(toGenreDetailTarget({ id: track.genreId, name: track.genre }))
+                        }
+                      >
+                        {track.genre}
+                      </button>
+                    </>
+                  ) : track.genre ? (
+                    ` · ${track.genre}`
+                  ) : null}
                 </small>
               </div>
-            </button>
+            </div>
             {artistObj?.bio ? <p className="np-artist-bio">{artistObj.bio}</p> : null}
           </section>
 

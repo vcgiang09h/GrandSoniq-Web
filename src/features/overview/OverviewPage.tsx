@@ -119,10 +119,10 @@ export function OverviewPage({
             <small>Đơn vị phát hành</small>
             <strong>{data.companies.length} đơn vị</strong>
           </div>
-          <div className="rbac-kpi">
+          <button type="button" className="rbac-kpi rbac-kpi-btn" onClick={() => navigate('genres')}>
             <small>Thể loại nhạc</small>
             <strong>{data.genres.length} thể loại</strong>
-          </div>
+          </button>
           <div className="rbac-kpi">
             <small>Phòng nghe đang mở</small>
             <strong>{activeRooms} phòng</strong>

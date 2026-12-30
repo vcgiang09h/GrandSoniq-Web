@@ -5,6 +5,11 @@ import {
   type QueryDocumentSnapshot,
   type SnapshotOptions,
 } from 'firebase/firestore';
+import {
+  DEFAULT_GUEST_PREVIEW_SECONDS,
+  DEFAULT_PLANS,
+  resolveGuestPreviewSeconds,
+} from '@/auth/permissions';
 import type {
   AdminRole,
   Artist,
@@ -20,6 +25,7 @@ import type {
   OrderRecord,
   ReportRecord,
   SubscriptionRecord,
+  TierPlan,
   Track,
   TrackStatus,
   UserPlaylist,
@@ -388,6 +394,7 @@ export const companyConverter: FirestoreDataConverter<Company> = {
     const raw = snapshot.data(options) as Record<string, unknown>;
     const statusStr = str(raw.status, 'active').toLowerCase();
     const logoRaw = str(raw.logo_url ?? raw.logoUrl ?? raw.avatar_url ?? raw.avatarUrl);
+    const repUid = str(raw.representative_uid ?? raw.representativeUid);
     return {
       id: snapshot.id,
       name: str(raw.name ?? raw.company_name ?? raw.companyName, 'Đơn vị phát hành'),
@@ -395,6 +402,7 @@ export const companyConverter: FirestoreDataConverter<Company> = {
       active: statusStr !== 'suspended' && raw.active !== false && raw.is_active !== false,
       verified: Boolean(raw.is_verified ?? raw.isVerified ?? raw.verified ?? false),
       logoUrl: logoRaw && isRealImageUrl(logoRaw) ? logoRaw : null,
+      ...(repUid ? { representativeUid: repUid } : {}),
     };
   },
 };
@@ -568,6 +576,8 @@ export function mapPlaylistDoc(id: string, raw: Record<string, unknown>): {
   editorial: EditorialList;
   personal: UserPlaylist;
   ownerId: string;
+  publisherId: string;
+  ownerRole: string;
   category: string;
   isPublic: boolean;
 } {
@@ -576,6 +586,8 @@ export function mapPlaylistDoc(id: string, raw: Record<string, unknown>): {
   const coverVal = str(raw.cover_url ?? raw.coverUrl ?? raw.cover);
   const isPublic = raw.is_public !== false && raw.isPublic !== false && raw.enabled !== false;
   const ownerId = str(raw.owner_id ?? raw.ownerId);
+  const publisherId = str(raw.publisher_id ?? raw.publisherId);
+  const ownerRole = str(raw.owner_role ?? raw.ownerRole ?? raw.creator_role ?? raw.creatorRole).toLowerCase();
   const category = str(raw.category, 'user');
   return {
     editorial: {
@@ -586,6 +598,10 @@ export function mapPlaylistDoc(id: string, raw: Record<string, unknown>): {
       removed: Boolean(raw.removed ?? false),
       cover: coverVal || null,
       songs,
+      ...(ownerId ? { ownerId } : {}),
+      ...(publisherId ? { publisherId } : {}),
+      ...(ownerRole ? { ownerRole } : {}),
+      category,
     },
     personal: {
       id,
@@ -594,9 +610,44 @@ export function mapPlaylistDoc(id: string, raw: Record<string, unknown>): {
       songs,
     },
     ownerId,
+    publisherId,
+    ownerRole,
     category,
     isPublic,
   };
+}
+
+/**
+ * Chỉ cho phép các playlist công khai thuộc nhà phát hành / biên tập hệ thống,
+ * loại bỏ hoàn toàn playlist cá nhân của người dùng (`category: 'user'`).
+ */
+export function isPublicPublisherPlaylist(
+  list: EditorialList,
+  companies: Company[] = [],
+  options: { includeDisabled?: boolean } = {}
+): boolean {
+  if (list.removed) return false;
+  if (!options.includeDisabled && !list.enabled) return false;
+
+  const pubId = (list.publisherId || '').trim();
+  if (pubId) {
+    const matched = companies.find((c) => c.id === pubId);
+    return matched ? matched.active : true;
+  }
+
+  const owner = (list.ownerId || '').trim();
+  if (owner) {
+    const matchedOwnerPub = companies.find((c) => c.id === owner || c.representativeUid === owner);
+    if (matchedOwnerPub) return matchedOwnerPub.active;
+    if (owner === 'system') return true;
+  }
+
+  if ((list.ownerRole || '').trim().toLowerCase() === 'publisher') {
+    return true;
+  }
+
+  const cat = (list.category || 'user').trim().toLowerCase();
+  return cat !== '' && cat !== 'user';
 }
 
 export const editorialListConverter: FirestoreDataConverter<EditorialList> = {
@@ -779,3 +830,80 @@ export const discoveryConfigConverter: FirestoreDataConverter<DiscoveryConfig> =
     };
   },
 };
+
+export function resolveTierPlansFromDocs(
+  docs: Array<{ id: string; data: Record<string, unknown> }>
+): TierPlan[] {
+  if (!docs.length) return DEFAULT_PLANS.map((p) => ({ ...p }));
+  const guestDoc = docs.find((d) => d.id === 'guest')?.data;
+  const freeDoc = docs.find((d) => d.id === 'free')?.data;
+  const premDoc = docs.find((d) => d.id === 'premium')?.data;
+
+  const rawPreview = freeDoc?.preview_seconds ?? guestDoc?.preview_seconds;
+  const parsedPreview = Number(rawPreview);
+  const guestPreview =
+    Number.isFinite(parsedPreview) && parsedPreview > 0
+      ? Math.max(DEFAULT_GUEST_PREVIEW_SECONDS, Math.round(parsedPreview))
+      : DEFAULT_GUEST_PREVIEW_SECONDS;
+
+  const guestAiRaw = Number(freeDoc?.guest_ai_limit ?? guestDoc?.daily_ai_playlist_limit ?? 0);
+  const freeSkipRaw = Number(freeDoc?.daily_skip_limit ?? 6);
+  const freeAiRaw = Number(freeDoc?.daily_ai_playlist_limit ?? 2);
+  const premAiRaw = Number(premDoc?.daily_ai_playlist_limit ?? 50);
+
+  return [
+    {
+      name: 'Khách',
+      preview: guestPreview,
+      ai: Number.isFinite(guestAiRaw) ? guestAiRaw : 0,
+      quality:
+        typeof freeDoc?.guest_quality === 'string' && freeDoc.guest_quality
+          ? freeDoc.guest_quality
+          : typeof guestDoc?.max_quality === 'string' && guestDoc.max_quality
+            ? guestDoc.max_quality
+            : '128 kbps',
+    },
+    {
+      name: 'Free',
+      skip: Number.isFinite(freeSkipRaw) ? freeSkipRaw : 6,
+      ai: Number.isFinite(freeAiRaw) ? freeAiRaw : 2,
+      quality:
+        typeof freeDoc?.max_quality === 'string' && freeDoc.max_quality
+          ? freeDoc.max_quality
+          : 'Tiêu chuẩn',
+    },
+    {
+      name: 'Premium',
+      ai: Number.isFinite(premAiRaw) ? premAiRaw : 50,
+      quality:
+        typeof premDoc?.max_quality === 'string' && premDoc.max_quality
+          ? premDoc.max_quality
+          : 'Lossless',
+    },
+  ];
+}
+
+export function buildTierPolicyDocs(plans: TierPlan[]): {
+  free: DocumentData;
+  premium: DocumentData;
+} {
+  const guestPlan = plans[0];
+  const freePlan = plans[1];
+  const premPlan = plans[2];
+  const previewSeconds = resolveGuestPreviewSeconds(plans);
+
+  return {
+    free: {
+      preview_seconds: previewSeconds,
+      guest_ai_limit: guestPlan?.ai ?? 0,
+      guest_quality: guestPlan?.quality ?? '128 kbps',
+      daily_skip_limit: freePlan?.skip ?? 6,
+      daily_ai_playlist_limit: freePlan?.ai ?? 2,
+      max_quality: freePlan?.quality ?? 'Tiêu chuẩn',
+    },
+    premium: {
+      daily_ai_playlist_limit: premPlan?.ai ?? 50,
+      max_quality: premPlan?.quality ?? 'Lossless',
+    },
+  };
+}

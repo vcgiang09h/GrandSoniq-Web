@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
+import { capPreviewDuration } from '@/auth/permissions';
 import { useAuth } from '@/auth/useAuth';
 import { Artwork } from '@/components/Artwork';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { EmptyState, TierPill } from '@/components/StatusTag';
+import { useOptionalOpenDetail } from '@/features/detail/detailNavContext';
 import { ShareSongModal } from '@/features/player/ShareSongModal';
 import { formatTime } from '@/lib/format';
+import { toGenreDetailTarget } from '@/lib/genres';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { Track } from '@/lib/types';
@@ -48,6 +51,7 @@ export function KaraokePlayerModal({
 }) {
   const { role } = useAuth();
   const { data, artistName, effectiveQualityLabel, updateSettings, toggleFavorite, showToast } = useDemoStore();
+  const openDetail = useOptionalOpenDetail();
   const {
     currentSongId,
     playerPlaying,
@@ -90,7 +94,8 @@ export function KaraokePlayerModal({
     return <DialogModal open={false} title="" onClose={onClose} children={null} />;
   }
 
-  const duration = track.id === currentSongId && playerDuration > 0 ? playerDuration : track.duration || 24;
+  const rawDuration = track.id === currentSongId && playerDuration > 0 ? playerDuration : track.duration || 24;
+  const duration = capPreviewDuration(rawDuration, role === 'guest', data.plans);
   const elapsed = track.id === currentSongId ? Math.min(playerCurrentTime, duration) : 0;
   const isPlaying = track.id === currentSongId && playerPlaying;
   const isFav = data.favorites.includes(track.id);
@@ -123,7 +128,26 @@ export function KaraokePlayerModal({
           <div className="kp-meta">
             <TierPill tone="lime">{effectiveQualityLabel(role)}</TierPill>
             <h2>{track.name}</h2>
-            <p className="sub">{artistName(track)} · {track.genre}</p>
+            <p className="sub">
+              {artistName(track)}
+              {track.genre && openDetail ? (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="sp-genre-link"
+                    onClick={() => {
+                      onClose();
+                      openDetail(toGenreDetailTarget({ id: track.genreId, name: track.genre }));
+                    }}
+                  >
+                    {track.genre}
+                  </button>
+                </>
+              ) : track.genre ? (
+                ` · ${track.genre}`
+              ) : null}
+            </p>
             <div className="kp-controls">
               <button type="button" className="icon-btn" aria-label="Bài trước" onClick={() => stepTrack(-1, role)}>
                 <Icon name="prev" />

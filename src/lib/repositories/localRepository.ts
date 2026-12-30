@@ -1,3 +1,4 @@
+import { DEFAULT_PLANS } from '@/auth/permissions';
 import { STORE_KEY } from '@/lib/format';
 import { loadStoredAssets, putFiles } from '@/lib/mediaDb';
 import type { DemoState, UserSettings } from '@/lib/types';
@@ -37,7 +38,7 @@ export function createEmptyState(): DemoState {
     subscriptions: [],
     spotlight: '',
     ranking: [],
-    plans: [],
+    plans: DEFAULT_PLANS.map((p) => ({ ...p })),
     audit: [],
     accountProfiles: {},
     favorites: [],

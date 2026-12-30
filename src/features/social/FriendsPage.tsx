@@ -5,6 +5,8 @@ import { Artwork, InitialAvatar } from '@/components/Artwork';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { EmptyState, PageHeader, SectionBlock, TierPill } from '@/components/StatusTag';
+import { useOptionalOpenDetail } from '@/features/detail/detailNavContext';
+import { toGenreDetailTarget } from '@/lib/genres';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { FriendProfileRecord } from '@/lib/repositories';
@@ -25,6 +27,7 @@ export function FriendsPage({ onInspectTrack }: { onInspectTrack: (trackId: stri
   const { role, openAccessModal, navigate } = useAuth();
   const { data, firestoreRepo, activeUid, artistName, toggleFollowUser, showToast } = useDemoStore();
   const { playTrack } = useAudio();
+  const openDetail = useOptionalOpenDetail();
 
   const s = accessSummary(role);
   const socialPerm = checkPerm('SOCIAL_INTERACT', role, data.plans);
@@ -315,7 +318,26 @@ export function FriendsPage({ onInspectTrack }: { onInspectTrack: (trackId: stri
                   <Artwork item={t} />
                   <div className="grow">
                     <b className="cut">{t.name}</b>
-                    <small className="sub cut">{artistName(t)} · {t.genre}</small>
+                    <small className="sub cut">
+                      {artistName(t)}
+                      {t.genre && openDetail ? (
+                        <>
+                          {' · '}
+                          <button
+                            type="button"
+                            className="sp-genre-link"
+                            onClick={() => {
+                              setBlendFriend(null);
+                              openDetail(toGenreDetailTarget({ id: t.genreId, name: t.genre }));
+                            }}
+                          >
+                            {t.genre}
+                          </button>
+                        </>
+                      ) : t.genre ? (
+                        ` · ${t.genre}`
+                      ) : null}
+                    </small>
                   </div>
                   <button type="button" className="btn small" onClick={() => void playTrack(t.id, role)}>
                     <Icon name="play" />

@@ -6,8 +6,10 @@ import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { RowMenu, type RowMenuItem } from '@/components/RowMenu';
 import { EmptyState, TierPill } from '@/components/StatusTag';
+import { useOptionalOpenDetail } from '@/features/detail/detailNavContext';
 import { ShareSongModal } from '@/features/player/ShareSongModal';
 import { formatTime, num } from '@/lib/format';
+import { toGenreDetailTarget } from '@/lib/genres';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { Track } from '@/lib/types';
@@ -26,17 +28,25 @@ import type { Track } from '@/lib/types';
 export function TrackListTable({
   tracks,
   onInspectTrack,
+  onBrowseGenre,
   emptyMessage = 'Chưa có bài hát nào.',
   removeFavoriteOnly = false,
 }: {
   tracks: Track[];
   onInspectTrack?: (trackId: string) => void;
+  onBrowseGenre?: (track: Track) => void;
   emptyMessage?: string;
   removeFavoriteOnly?: boolean;
 }) {
   const { role, navigate } = useAuth();
   const { data, artistName, toggleFavorite, addSongToPlaylist } = useDemoStore();
   const { currentSongId, playerPlaying, playTrack } = useAudio();
+  const openDetail = useOptionalOpenDetail();
+  const handleBrowseGenre =
+    onBrowseGenre ??
+    (openDetail
+      ? (track: Track) => openDetail(toGenreDetailTarget({ id: track.genreId, name: track.genre }))
+      : undefined);
   const [playlistTarget, setPlaylistTarget] = useState<Track | null>(null);
   const [shareTarget, setShareTarget] = useState<Track | null>(null);
 
@@ -137,7 +147,17 @@ export function TrackListTable({
                 </div>
 
                 <div className="sp-col-genre cut" role="cell">
-                  {t.genre || '—'}
+                  {t.genre && handleBrowseGenre ? (
+                    <button
+                      type="button"
+                      className="sp-genre-link cut"
+                      onClick={() => handleBrowseGenre(t)}
+                    >
+                      {t.genre}
+                    </button>
+                  ) : (
+                    t.genre || '—'
+                  )}
                 </div>
 
                 <div className="sp-col-plays" role="cell">

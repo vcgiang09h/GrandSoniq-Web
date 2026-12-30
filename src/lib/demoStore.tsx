@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
-import { accessSummary, checkPerm, ROLES } from '@/auth/permissions';
+import { accessSummary, checkPerm, DEFAULT_PLANS, resolveGuestPreviewSeconds, ROLES } from '@/auth/permissions';
 import { extractAdminRoles, type AuthUserDoc } from '@/auth/roleResolver';
 import { getFirebaseServices, isFirestoreStoreEnabled } from '@/lib/firebase';
 import { norm } from '@/lib/format';
@@ -461,7 +461,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   const effectiveQualityLabel = useCallback(
     (roleKey: RoleKey) => {
       const s = accessSummary(roleKey);
-      if (s.roleKey === 'guest') return `Nghe thử ${data.plans[0]?.preview ?? 30} giây`;
+      if (s.roleKey === 'guest') return `Nghe thử ${resolveGuestPreviewSeconds(data.plans)} giây`;
       if (data.userSettings?.dataSaver) return 'Chuẩn 128 kbps';
       const pref = data.userSettings?.streamQuality || 'high';
       if (s.effectiveTier === 'free') return 'Chuẩn 128 kbps';
@@ -752,8 +752,10 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
 
   const updatePlanTier = useCallback(
     (index: number, nextPlan: TierPlan, auditNote: string | undefined, role: RoleKey) => {
+      const basePlans = data.plans.length >= 3 ? data.plans : DEFAULT_PLANS;
+      const nextPlans = basePlans.map((p, i) => (i === index ? nextPlan : p));
       if (firestoreRepo) {
-        const nextPlans = data.plans.map((p, i) => (i === index ? nextPlan : p));
+        setData((prev) => ({ ...prev, plans: nextPlans }));
         runRemote(
           firestoreRepo.updateDiscoveryConfig(
             { plans: nextPlans },
@@ -766,7 +768,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       commit(
         (prev) => ({
           ...prev,
-          plans: prev.plans.map((p, i) => (i === index ? nextPlan : p)),
+          plans: nextPlans,
         }),
         {
           toast: 'Đã lưu hạn mức.',

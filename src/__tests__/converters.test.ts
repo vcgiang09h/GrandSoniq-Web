@@ -5,6 +5,7 @@ import {
   artistConverter,
   artistReportConverter,
   auditEntryConverter,
+  buildTierPolicyDocs,
   companyConverter,
   discoveryConfigConverter,
   editorialListConverter,
@@ -12,6 +13,7 @@ import {
   findBannedCamelCaseKeys,
   genreConverter,
   homeBannerConverter,
+  isPublicPublisherPlaylist,
   isRealImageUrl,
   isRemoteMediaUrl,
   listeningRoomConverter,
@@ -21,6 +23,7 @@ import {
   orderConverter,
   parseAudioTierDoc,
   reportConverter,
+  resolveTierPlansFromDocs,
   subscriptionConverter,
   toEpochMs,
   toTimestamp,
@@ -350,5 +353,82 @@ describe('firestore converters', () => {
       normal: 'https://cdn/y128.mp3',
       high: 'https://cdn/y320.mp3',
     });
+  });
+
+  it('resolves and serializes tier_policies with 15s default and snake_case DB edits', () => {
+    const fallback = resolveTierPlansFromDocs([]);
+    expect(fallback[0].preview).toBe(15);
+
+    const fromDb = resolveTierPlansFromDocs([
+      { id: 'free', data: { preview_seconds: 35, daily_skip_limit: 8, daily_ai_playlist_limit: 3 } },
+      { id: 'premium', data: { daily_ai_playlist_limit: 80 } },
+    ]);
+    expect(fromDb[0].preview).toBe(35);
+    expect(fromDb[1]).toMatchObject({ skip: 8, ai: 3 });
+    expect(fromDb[2]).toMatchObject({ ai: 80 });
+
+    const fromGuestDoc = resolveTierPlansFromDocs([
+      { id: 'guest', data: { preview_seconds: 60 } },
+      { id: 'free', data: { daily_skip_limit: 6, daily_ai_playlist_limit: 2 } },
+    ]);
+    expect(fromGuestDoc[0].preview).toBe(60);
+
+    const payloads = buildTierPolicyDocs(fromDb);
+    expect(payloads.free.preview_seconds).toBe(35);
+    expect(findBannedCamelCaseKeys(payloads.free)).toEqual([]);
+    expect(findBannedCamelCaseKeys(payloads.premium)).toEqual([]);
+  });
+
+  it('allows only public publisher/curated playlists and excludes personal user playlists', () => {
+    const companies = [
+      { id: 'pub_active', name: 'Sóng Records', rep: 'A', active: true, representativeUid: 'rep_uid_1' },
+      { id: 'pub_suspended', name: 'Hãng Bị Khóa', rep: 'B', active: false, representativeUid: 'rep_uid_2' },
+    ];
+
+    const userPublic = mapPlaylistDoc('pl_user', {
+      name: 'Playlist cá nhân công khai',
+      owner_id: 'listener_uid_1',
+      category: 'user',
+      is_public: true,
+    }).editorial;
+    expect(isPublicPublisherPlaylist(userPublic, companies)).toBe(false);
+
+    const publisherById = mapPlaylistDoc('pl_pub_1', {
+      name: 'Tuyển tập Sóng Records',
+      publisher_id: 'pub_active',
+      category: 'user',
+      is_public: true,
+    }).editorial;
+    expect(isPublicPublisherPlaylist(publisherById, companies)).toBe(true);
+
+    const publisherByRepUid = mapPlaylistDoc('pl_pub_2', {
+      name: 'Playlist đại diện NPH',
+      owner_id: 'rep_uid_1',
+      category: 'user',
+      is_public: true,
+    }).editorial;
+    expect(isPublicPublisherPlaylist(publisherByRepUid, companies)).toBe(true);
+
+    const suspendedPublisher = mapPlaylistDoc('pl_pub_suspended', {
+      name: 'NPH Tạm đình chỉ',
+      publisher_id: 'pub_suspended',
+      is_public: true,
+    }).editorial;
+    expect(isPublicPublisherPlaylist(suspendedPublisher, companies)).toBe(false);
+
+    const privatePublisher = mapPlaylistDoc('pl_pub_priv', {
+      name: 'Playlist NPH riêng tư',
+      publisher_id: 'pub_active',
+      is_public: false,
+    }).editorial;
+    expect(isPublicPublisherPlaylist(privatePublisher, companies)).toBe(false);
+
+    const editorialSystem = mapPlaylistDoc('pl_sys', {
+      name: 'Top Việt Chọn Lọc',
+      owner_id: 'system',
+      category: 'editorial',
+      is_public: true,
+    }).editorial;
+    expect(isPublicPublisherPlaylist(editorialSystem, companies)).toBe(true);
   });
 });

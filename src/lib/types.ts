@@ -109,6 +109,7 @@ export interface Company {
   active: boolean;
   verified?: boolean;
   logoUrl?: string | null;
+  representativeUid?: string;
 }
 
 export interface Genre {
@@ -158,6 +159,10 @@ export interface EditorialList {
   removed?: boolean;
   cover?: string | null;
   songs?: string[];
+  ownerId?: string;
+  publisherId?: string;
+  ownerRole?: string;
+  category?: string;
 }
 
 export type BannerTargetType = 'news' | 'song' | 'album' | 'playlist' | 'artist';
