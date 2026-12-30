@@ -125,31 +125,85 @@ export function SpotlightCard({
   const { activePublisherId } = useAuth();
   const { data } = useDemoStore();
   const isPublisher = role === 'publisher';
-  const openCount = data.reports.filter((r) => r.status === 'open').length;
+  const openReports = data.reports.filter((r) => r.status === 'open');
+  const resolvedCount = data.reports.filter((r) => r.status === 'resolved').length;
+  const dismissedCount = data.reports.filter((r) => r.status === 'dismissed').length;
+  const pendingTracksCount = data.tracks.filter((t) => t.status === 'pending').length;
+  const openArtistReports = data.artistReports.filter((r) => r.status === 'open').length;
   const ownCompany = data.companies.find((c) => c.id === activePublisherId) || data.companies[0];
-  const title = isPublisher ? ownCompany?.name || 'Đơn vị' : openCount ? `${openCount} báo cáo` : 'Đã xử lý xong';
-  const sub = isPublisher
-    ? `${new Set(myTracks.map((t) => t.artist)).size} nghệ sĩ · ${myTracks.length} bản phát hành`
-    : openCount
-      ? 'Đang chờ xem xét'
-      : 'Không còn báo cáo chờ xử lý';
+
+  if (isPublisher) {
+    return (
+      <section className="studio-scene portrait-scene">
+        <p className="metric-title">
+          <Icon name="box" />
+          Nhà phát hành
+        </p>
+        <h2>{ownCompany?.name || 'Đơn vị phát hành'}</h2>
+        <p>
+          {new Set(myTracks.map((t) => t.artist)).size} nghệ sĩ · {myTracks.length} bản phát hành ·{' '}
+          {openArtistReports} yêu cầu sửa chờ xử lý
+        </p>
+        <div className="tools">
+          <button type="button" className="btn" onClick={() => onNavigate('company')}>
+            Thông tin đơn vị
+            <Icon name="arrow" />
+          </button>
+          {openArtistReports > 0 ? (
+            <button type="button" className="btn primary" onClick={() => onNavigate('artist-reports')}>
+              Xử lý yêu cầu ({openArtistReports})
+            </button>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className={`studio-scene ${role === 'admin' ? 'town-scene' : 'portrait-scene'}`}>
       <p className="metric-title">
-        <Icon name={isPublisher ? 'box' : 'shield'} />
-        {isPublisher ? 'Nhà phát hành' : 'Báo cáo vi phạm'}
+        <Icon name="shield" />
+        Phản hồi &amp; Kiểm duyệt
       </p>
-      <h2>{title}</h2>
-      <p>{sub}</p>
-      <button
-        type="button"
-        className="btn"
-        onClick={() => onNavigate(isPublisher ? 'company' : 'reports')}
-      >
-        {isPublisher ? 'Thông tin đơn vị' : 'Xem báo cáo'}
-        <Icon name="arrow" />
-      </button>
+      <h2>{openReports.length ? `${openReports.length} báo cáo chờ xử lý` : `${data.reports.length} báo cáo đã ghi nhận`}</h2>
+      <div className="report-mini-stats">
+        <span><b>{openReports.length}</b> chờ xử lý</span>
+        <span><b>{resolvedCount}</b> đã xử lý</span>
+        <span><b>{dismissedCount}</b> bỏ qua</span>
+        <span><b>{pendingTracksCount}</b> bài chờ duyệt</span>
+        {openArtistReports > 0 ? <span><b>{openArtistReports}</b> yêu cầu nghệ sĩ</span> : null}
+      </div>
+      {openReports.length > 0 ? (
+        <ul className="report-mini-list">
+          {openReports.slice(0, 2).map((r) => (
+            <li key={r.id}>
+              <strong className="cut">{r.name}</strong>
+              <small className="cut">{r.reason || r.kind}</small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>
+          {pendingTracksCount > 0
+            ? `Hiện còn ${pendingTracksCount} bài hát/album đang chờ biên tập kiểm duyệt.`
+            : 'Chưa có phản hồi hoặc báo cáo lỗi mới cần xử lý.'}
+        </p>
+      )}
+      <div className="tools">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => onNavigate(role === 'admin' ? 'orders' : 'reports')}
+        >
+          {role === 'admin' ? 'Xem giao dịch & phản hồi' : 'Xử lý báo cáo'}
+          <Icon name="arrow" />
+        </button>
+        {role === 'editor' && pendingTracksCount > 0 ? (
+          <button type="button" className="btn primary" onClick={() => onNavigate('review')}>
+            Duyệt bài ({pendingTracksCount})
+          </button>
+        ) : null}
+      </div>
     </section>
   );
 }

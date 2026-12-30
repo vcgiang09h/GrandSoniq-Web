@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '@/auth/useAuth';
 import { Icon } from '@/components/Icons';
 import { formatDate, num } from '@/lib/format';
 import { computeTrendData } from '@/lib/trend';
@@ -6,6 +7,7 @@ import type { RoleKey } from '@/lib/types';
 import { useDemoStore } from '@/lib/useDemoStore';
 
 export function PerformanceChart({ role, period }: { role: RoleKey; period: 7 | 28 | 90 }) {
+  const { activeArtistId, activePublisherId } = useAuth();
   const { data } = useDemoStore();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
@@ -14,9 +16,13 @@ export function PerformanceChart({ role, period }: { role: RoleKey; period: 7 | 
   const scopedTracks = useMemo(
     () =>
       data.tracks.filter((t) =>
-        role === 'artist' ? t.artist === 'a0' : role === 'publisher' ? t.publisher === 'p0' : true
+        role === 'artist'
+          ? t.artist === activeArtistId
+          : role === 'publisher'
+            ? t.publisher === activePublisherId
+            : true
       ),
-    [data.tracks, role]
+    [activeArtistId, activePublisherId, data.tracks, role]
   );
 
   const { values, sum, growth } = useMemo(() => computeTrendData(scopedTracks, period), [period, scopedTracks]);

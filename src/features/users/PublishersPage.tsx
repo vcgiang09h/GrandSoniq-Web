@@ -6,6 +6,7 @@ import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { RowMenu } from '@/components/RowMenu';
 import { EmptyState, PageHeader, SectionBlock, StatusTag, TierPill } from '@/components/StatusTag';
+import { CreateAccountModal } from '@/features/users/CreateAccountModal';
 import { num } from '@/lib/format';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { DetailTarget } from '@/features/detail/types';
@@ -73,10 +74,21 @@ export function PublishersPage({ onOpenDetail }: { onOpenDetail?: (target: Detai
   const { role } = useAuth();
   const { data, saveCompany } = useDemoStore();
   const [editing, setEditing] = useState<Company | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   return (
     <>
-      <PageHeader title="Nhà phát hành" />
+      <PageHeader
+        title="Nhà phát hành"
+        actions={
+          role === 'admin' ? (
+            <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}>
+              <Icon name="plus" />
+              Tạo tài khoản
+            </button>
+          ) : undefined
+        }
+      />
       <DataTable
         columns={[
           { label: 'Đơn vị', width: 30 },
@@ -115,6 +127,7 @@ export function PublishersPage({ onOpenDetail }: { onOpenDetail?: (target: Detai
         ])}
       />
       <CompanyModal key={editing?.id || 'none'} company={editing} onClose={() => setEditing(null)} />
+      <CreateAccountModal open={createOpen} defaultRole="publisher" onClose={() => setCreateOpen(false)} />
     </>
   );
 }

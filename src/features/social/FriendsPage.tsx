@@ -107,7 +107,7 @@ export function FriendsPage({ onInspectTrack }: { onInspectTrack: (trackId: stri
   }
 
   const toggleFollow = (friend: FriendActivity) => {
-    toggleFollowUser(friend.id, friend.name);
+    toggleFollowUser(friend.id, friend.name, role);
   };
 
   const handleTogglePrivate = () => {
@@ -197,7 +197,7 @@ export function FriendsPage({ onInspectTrack }: { onInspectTrack: (trackId: stri
             return (
               <article key={f.id} className="friend-card">
                 <div className="friend-head">
-                  <InitialAvatar name={f.name} src={f.avatarUrl} size={44} />
+                  <InitialAvatar name={f.name} src={f.avatarUrl} size={44} fallbackToLogo />
                   <div className="grow">
                     <b className="cut">{f.name}</b>
                     <small className="sub cut">{f.email || 'Thành viên GrandSoniq'}</small>

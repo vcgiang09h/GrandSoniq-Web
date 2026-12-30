@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { useAuth } from '@/auth/useAuth';
+import { checkPerm } from '@/auth/permissions';
 import { InitialAvatar } from '@/components/Artwork';
 import { Icon } from '@/components/Icons';
 import { EmptyState, SectionBlock, StatusTag, TierPill } from '@/components/StatusTag';
@@ -19,7 +21,10 @@ export function PublisherDetailPage({
   onBack: () => void;
   onOpenDetail: (target: DetailTarget) => void;
 }) {
+  const { role, activePublisherId, navigate, openAccessModal } = useAuth();
   const { data, toggleFollowPublisher } = useDemoStore();
+  const socialPerm = checkPerm('SOCIAL_INTERACT', role, data.plans);
+  const isSelfPublisher = role === 'publisher' && publisherId === activePublisherId;
   const company = data.companies.find((c) => c.id === publisherId);
   const isFollowing = (data.followingPublisherIds ?? []).includes(publisherId);
 
@@ -91,15 +96,27 @@ export function PublisherDetailPage({
             <p className="sub">Người đại diện: {company.rep}</p>
           ) : null}
           <div className="dp-hero-actions">
-            <button
-              type="button"
-              className={`btn ${isFollowing ? '' : 'primary'}`}
-              aria-pressed={isFollowing}
-              onClick={() => toggleFollowPublisher(company.id)}
-            >
-              <Icon name={isFollowing ? 'check' : 'plus'} />
-              {isFollowing ? 'Đang theo dõi' : 'Theo dõi'}
-            </button>
+            {isSelfPublisher ? (
+              <button type="button" className="btn primary" onClick={() => navigate('company')}>
+                <Icon name="edit" />
+                Thông tin đơn vị
+              </button>
+            ) : socialPerm.ok ? (
+              <button
+                type="button"
+                className={`btn ${isFollowing ? '' : 'primary'}`}
+                aria-pressed={isFollowing}
+                onClick={() => toggleFollowPublisher(company.id, role, activePublisherId)}
+              >
+                <Icon name={isFollowing ? 'check' : 'plus'} />
+                {isFollowing ? 'Đang theo dõi' : 'Theo dõi'}
+              </button>
+            ) : role === 'guest' ? (
+              <button type="button" className="btn" onClick={() => openAccessModal()}>
+                <Icon name="plus" />
+                Đăng nhập để theo dõi
+              </button>
+            ) : null}
           </div>
         </div>
       </section>

@@ -52,7 +52,7 @@ export function NowPlayingSidePanel({
   onInspectTrack: (trackId: string) => void;
   onOpenDetail?: (target: DetailTarget) => void;
 }) {
-  const { role } = useAuth();
+  const { role, activeArtistId } = useAuth();
   const { data, mediaURLs, artistName, toggleFavorite, toggleFollowArtist } = useDemoStore();
   const { currentSongId, playerPlaying, playerCurrentTime, playerDuration, playTrack, seekTrack } = useAudio();
 
@@ -275,11 +275,16 @@ export function NowPlayingSidePanel({
             <div className="np-card-head">
               <b>Nghệ sĩ</b>
               <div className="np-card-links">
-                {artistObj ? (
+                {artistObj &&
+                role !== 'admin' &&
+                role !== 'editor' &&
+                role !== 'locked' &&
+                role !== 'guest' &&
+                !(role === 'artist' && artistObj.id === activeArtistId) ? (
                   <button
                     type="button"
                     className="np-text-btn"
-                    onClick={() => toggleFollowArtist(artistObj.id)}
+                    onClick={() => toggleFollowArtist(artistObj.id, role, activeArtistId)}
                   >
                     {(data.followingArtistIds ?? []).includes(artistObj.id) ? 'Đang theo dõi' : 'Theo dõi'}
                   </button>

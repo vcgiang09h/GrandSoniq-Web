@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { Artwork } from '@/components/Artwork';
+import { Artwork, InitialAvatar } from '@/components/Artwork';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
 import { EmptyState, StatusTag, TierPill } from '@/components/StatusTag';
@@ -54,11 +54,16 @@ export function LiveJamRoomModal({
   });
   const [lastBurst, setLastBurst] = useState<string | null>(null);
 
+  const isSilentAdmin = role === 'admin';
+
   useEffect(() => {
     if (!room || !firestoreRepo || !activeUid) return;
-    void firestoreRepo.joinLiveJamRoom(room.id, activeUid).catch((err) => {
-      showToast(err instanceof Error ? err.message : 'Không thể tham gia phòng Live Jam.');
-    });
+    // Admin vào phòng Live Jam ở chế độ giám sát ẩn danh: KHÔNG ghi vào member_ids / room_members
+    if (!isSilentAdmin) {
+      void firestoreRepo.joinLiveJamRoom(room.id, activeUid).catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Không thể tham gia phòng Live Jam.');
+      });
+    }
     const unsubRoom = firestoreRepo.subscribeLiveJamRoom(room.id, (snap) => {
       setRemoteRoom(snap);
       if (snap) {
@@ -75,13 +80,31 @@ export function LiveJamRoomModal({
       unsubRoom();
       unsubQueue();
     };
-  }, [activeUid, firestoreRepo, room, showToast]);
+  }, [activeUid, firestoreRepo, isSilentAdmin, room, showToast]);
+
+  const effectiveHostId = remoteRoom?.hostId || room?.hostId || '';
+  const roomMembers = useMemo(() => {
+    if (!room) return [];
+    const rawIds = Array.from(
+      new Set([effectiveHostId, ...(remoteRoom?.memberIds ?? [])].filter(Boolean))
+    );
+    return rawIds.map((uid) => {
+      const userObj = data.users.find((u) => u.id === uid);
+      const isHostMember = uid === effectiveHostId;
+      return {
+        uid,
+        name: userObj?.name || (isHostMember ? room.host || 'Chủ phòng' : 'Người dùng'),
+        email: userObj?.email || '',
+        avatarUrl: userObj?.avatarUrl,
+        isHost: isHostMember,
+      };
+    });
+  }, [data.users, effectiveHostId, remoteRoom?.memberIds, room]);
 
   if (!room) {
     return <DialogModal open={false} title="" onClose={onClose} children={null} />;
   }
 
-  const effectiveHostId = remoteRoom?.hostId || room.hostId;
   const effectiveMembersCount = remoteRoom ? remoteRoom.memberIds.length : room.members;
   const effectiveMaxMembers = remoteRoom?.maxMembers || room.maxMembers;
   const effectiveTrackTitle = remoteRoom?.trackTitle || room.track;
@@ -171,6 +194,10 @@ export function LiveJamRoomModal({
   };
 
   const handleReact = (emoji: string) => {
+    if (isSilentAdmin) {
+      showToast('Chế độ giám sát ẩn danh của Admin không gửi cảm xúc lên phòng.');
+      return;
+    }
     setLastBurst(emoji);
     window.setTimeout(() => setLastBurst((cur) => (cur === emoji ? null : cur)), 950);
     if (firestoreRepo && activeUid) {
@@ -189,6 +216,7 @@ export function LiveJamRoomModal({
             <strong className="lj-code">{roomCode}</strong>
           </div>
           <div className="tools">
+            {isSilentAdmin ? <TierPill tone="warn">Giám sát ẩn danh</TierPill> : null}
             <StatusTag code={room.active ? 'active' : 'removed'} />
             <button type="button" className="btn small" onClick={handleCopyInvite}>
               <Icon name="share" />
@@ -204,7 +232,7 @@ export function LiveJamRoomModal({
             <h3>{effectiveTrackTitle}</h3>
             <small className="sub">
               Chủ phòng: {room.host} · {effectiveMembersCount}/{effectiveMaxMembers} thành viên ·{' '}
-              {firestoreRepo ? 'Cloud Realtime' : 'Chế độ Demo'}
+              {isSilentAdmin ? 'Admin không hiển thị trong phòng' : firestoreRepo ? 'Cloud Realtime' : 'Chế độ Demo'}
             </small>
           </div>
           {currentTrack ? (
@@ -249,6 +277,31 @@ export function LiveJamRoomModal({
               Bỏ qua bài
             </label>
           </div>
+        </section>
+      ) : null}
+
+      {/* Admin Live Jam Members Inspector */}
+      {isSilentAdmin ? (
+        <section className="lj-section">
+          <h4>Thành viên đang tham gia ({roomMembers.length}/{effectiveMaxMembers})</h4>
+          {roomMembers.length ? (
+            <div className="lj-queue-list">
+              {roomMembers.map((m) => (
+                <div key={m.uid} className="lj-member-row">
+                  <InitialAvatar name={m.name} src={m.avatarUrl} size={38} fallbackToLogo />
+                  <div className="grow">
+                    <b className="cut">{m.name}</b>
+                    <small className="sub cut">{m.email || m.uid}</small>
+                  </div>
+                  <TierPill tone={m.isHost ? 'lime' : ''}>
+                    {m.isHost ? 'Chủ phòng' : 'Thành viên'}
+                  </TierPill>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState message="Chưa có thành viên nào trong phòng." />
+          )}
         </section>
       ) : null}
 

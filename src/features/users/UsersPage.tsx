@@ -1,22 +1,25 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { Artwork } from '@/components/Artwork';
+import { InitialAvatar } from '@/components/Artwork';
 import { DataTable, FilterTabs, SearchField } from '@/components/DataTable';
 import { DialogModal, InfoList } from '@/components/DialogModal';
-import { RowMenu } from '@/components/RowMenu';
+import { Icon } from '@/components/Icons';
 import { PageHeader, StatusTag } from '@/components/StatusTag';
-import { useDemoStore } from '@/lib/useDemoStore';
+import { CreateAccountModal } from '@/features/users/CreateAccountModal';
 import { ADMIN_ROLE_LABELS, matchText } from '@/lib/format';
+import { useDemoStore } from '@/lib/useDemoStore';
 import type { AdminRole, UserRecord } from '@/lib/types';
 
 export function UsersPage() {
   const { role, filter, setFilter, query, setQuery, activeUserId } = useAuth();
-  const { data, updateUserAccess, showToast } = useDemoStore();
+  const { data, updateUserAccess } = useDemoStore();
+
   const [editing, setEditing] = useState<UserRecord | null>(null);
   const [nextRole, setNextRole] = useState<AdminRole>('listener');
   const [nextStatus, setNextStatus] = useState<'active' | 'locked'>('active');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
 
   const people = useMemo(
     () =>
@@ -66,7 +69,17 @@ export function UsersPage() {
 
   return (
     <>
-      <PageHeader title="Người dùng" />
+      <PageHeader
+        title="Người dùng"
+        actions={
+          role === 'admin' ? (
+            <button type="button" className="btn primary" onClick={() => setCreateOpen(true)}>
+              <Icon name="plus" />
+              Tạo tài khoản
+            </button>
+          ) : undefined
+        }
+      />
       <div className="toolbar">
         <FilterTabs
           items={[
@@ -89,7 +102,12 @@ export function UsersPage() {
         ]}
         rows={people.map((u) => [
           <button key={u.id} type="button" className="song-info" onClick={() => openUser(u)}>
-            <Artwork item={{ photo: Number(u.id.slice(-2)) % 6, cover: u.avatarUrl || null, name: u.name }} />
+            <InitialAvatar
+              name={u.name}
+              src={u.avatarUrl}
+              size={40}
+              fallbackToLogo={u.role === 'listener'}
+            />
             <span className="grow">
               <b className="cut">{u.name}</b>
               <span className="sub cut">{u.email}</span>
@@ -98,23 +116,9 @@ export function UsersPage() {
           ADMIN_ROLE_LABELS[u.role],
           u.tier,
           <StatusTag key="st" code={u.locked ? 'locked' : 'active'} />,
-          <div key="act" className="row-actions-inline">
-            <button type="button" className="btn small" onClick={() => openUser(u)}>
-              Quản lý
-            </button>
-            <RowMenu
-              items={[
-                { label: 'Chỉnh vai trò / trạng thái', onClick: () => openUser(u) },
-                {
-                  label: 'Sao chép email',
-                  disabled: !u.email,
-                  onClick: () => {
-                    void navigator.clipboard?.writeText(u.email).then(() => showToast('Đã sao chép email.'));
-                  },
-                },
-              ]}
-            />
-          </div>,
+          <button key="act" type="button" className="btn small" onClick={() => openUser(u)}>
+            Quản lý
+          </button>,
         ])}
       />
 
@@ -163,6 +167,8 @@ export function UsersPage() {
           </form>
         ) : null}
       </DialogModal>
+
+      <CreateAccountModal open={createOpen} defaultRole="listener" onClose={() => setCreateOpen(false)} />
     </>
   );
 }

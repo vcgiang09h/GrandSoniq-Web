@@ -90,7 +90,6 @@ export function TrackDetailPage({
     pausePlayer,
   } = useAudio();
 
-  const [tab, setTab] = useState<'info' | 'songs' | 'video' | 'lyrics'>('info');
   const [actionPanel, setActionPanel] = useState<'none' | 'approve' | 'reject' | 'remove' | 'report' | 'playlist'>('none');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -145,11 +144,15 @@ export function TrackDetailPage({
   const canRemove =
     (role === 'admin' || (role === 'editor' && !isOwnEditorWork)) && track.status === 'approved';
   const canListen =
-    !s.isAdminOnly &&
     !s.isLocked &&
     (track.kind === 'Album'
       ? albumTracks.some((t) => isPlayable(t))
-      : isPlayable(track) && (Boolean(track.audio) || track.id.startsWith('t')));
+      : isPlayable(track) &&
+        (Boolean(track.audio) ||
+          Boolean(track.audioUrls?.high) ||
+          Boolean(track.audioUrls?.normal) ||
+          Boolean(track.audioUrls?.lossless) ||
+          track.id.startsWith('t')));
   const isPlaying =
     track.kind === 'Album'
       ? albumTracks.some((t) => t.id === currentSongId && playerPlaying)
@@ -199,13 +202,6 @@ export function TrackDetailPage({
     { label: 'MV', active: Boolean(track.mvUrl) },
     { label: 'Lời LRC', active: Boolean(hasLyricsText || track.hasLyrics) },
   ];
-
-  const activeTab =
-    tab === 'songs' && track.kind !== 'Album'
-      ? 'info'
-      : tab === 'video' && !hasVideo
-        ? 'info'
-        : tab;
 
   const duration = track.id === currentSongId && playerDuration > 0 ? playerDuration : track.duration || 24;
   const elapsed = track.id === currentSongId ? Math.min(playerCurrentTime, duration) : 0;
@@ -259,20 +255,16 @@ export function TrackDetailPage({
 
   return (
     <div className="detail-page">
-      <div className="detail-top-bar">
-        <button type="button" className="btn small detail-back-btn" onClick={onBack}>
-          <Icon name="arrow" />
-          Quay lại
-        </button>
-        <div className="tools">
-          {canEdit ? (
+      {canEdit ? (
+        <div className="detail-top-bar" style={{ justifyContent: 'flex-end' }}>
+          <div className="tools">
             <button type="button" className="btn small" onClick={() => onEdit(track.id)}>
               <Icon name="edit" />
               {track.status === 'ready' && role === 'publisher' ? 'Kiểm tra & gửi duyệt' : 'Chỉnh sửa'}
             </button>
-          ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {/* Full-page Hero Banner */}
       <section className="dp-hero">
@@ -514,30 +506,8 @@ export function TrackDetailPage({
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="track-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={activeTab === 'info'} className={activeTab === 'info' ? 'active' : ''} onClick={() => setTab('info')}>
-          Thông tin
-        </button>
-        {track.kind === 'Album' ? (
-          <button type="button" role="tab" aria-selected={activeTab === 'songs'} className={activeTab === 'songs' ? 'active' : ''} onClick={() => setTab('songs')}>
-            Danh sách bài ({albumTracks.length})
-          </button>
-        ) : null}
-        {hasVideo ? (
-          <button type="button" role="tab" aria-selected={activeTab === 'video'} className={activeTab === 'video' ? 'active' : ''} onClick={() => setTab('video')}>
-            Video {track.mvUrl && track.canvasUrl ? '(MV & Canvas)' : track.mvUrl ? '(MV)' : '(Canvas)'}
-          </button>
-        ) : null}
-        {track.kind === 'Bài hát' ? (
-          <button type="button" role="tab" aria-selected={activeTab === 'lyrics'} className={activeTab === 'lyrics' ? 'active' : ''} onClick={() => setTab('lyrics')}>
-            Lời bài hát
-          </button>
-        ) : null}
-      </div>
-
-      {/* Tab Body */}
-      {activeTab === 'info' ? (
+      {/* Single Unified Info Flow: Tên -> Nghệ sĩ -> Canvas/MV -> Lời bài hát */}
+      <div className="dp-single-flow">
         <div className="dp-info-grid">
           <section className="track-section">
             <h4>Nghệ sĩ &amp; Người thực hiện</h4>
@@ -584,21 +554,27 @@ export function TrackDetailPage({
             </div>
             {track.kind === 'Bài hát' ? (
               <>
-                <div className="media-flag-list">
-                  {tierFlags.map((f) => (
-                    <span key={f.label} className={`media-flag ${f.active ? 'on' : ''}`}>
-                      {f.active ? <Icon name="check" /> : null}
-                      {f.label}
-                    </span>
-                  ))}
+                <div className="dp-flag-group">
+                  <span className="dp-flag-label">Chất lượng âm thanh</span>
+                  <div className="media-flag-list">
+                    {tierFlags.map((f) => (
+                      <span key={f.label} className={`media-flag ${f.active ? 'on' : ''}`}>
+                        {f.active ? <Icon name="check" /> : null}
+                        {f.label}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div className="media-flag-list">
-                  {mediaFlags.map((f) => (
-                    <span key={f.label} className={`media-flag ${f.active ? 'on' : ''}`}>
-                      {f.active ? <Icon name="check" /> : null}
-                      {f.label}
-                    </span>
-                  ))}
+                <div className="dp-flag-group">
+                  <span className="dp-flag-label">Nội dung đính kèm</span>
+                  <div className="media-flag-list">
+                    {mediaFlags.map((f) => (
+                      <span key={f.label} className={`media-flag ${f.active ? 'on' : ''}`}>
+                        {f.active ? <Icon name="check" /> : null}
+                        {f.label}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </>
             ) : null}
@@ -616,62 +592,78 @@ export function TrackDetailPage({
             ) : null}
           </section>
         </div>
-      ) : activeTab === 'songs' ? (
-        <SectionBlock title="Danh sách bài hát trong album" count={albumTracks.length}>
-          <TrackListTable
-            tracks={albumTracks}
-            onInspectTrack={(sid) => onOpenDetail({ type: 'song', id: sid })}
-            emptyMessage="Album chưa có bài hát nào."
-          />
-        </SectionBlock>
-      ) : activeTab === 'video' ? (
-        <div className="track-video-panel">
-          {track.mvUrl ? (
-            <div className="video-block">
-              <h4>Video MV</h4>
-              {mvEmbedUrl ? (
-                <iframe
-                  className="video-embed"
-                  src={mvEmbedUrl}
-                  title={`MV ${track.name}`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : (
-                <video className="video-player" controls playsInline src={track.mvUrl} onPlay={pausePlayer} />
-              )}
-            </div>
-          ) : null}
-          {track.canvasUrl ? (
-            <div className="video-block">
-              <h4>Video Canvas</h4>
-              <video className="canvas-preview" controls loop muted playsInline autoPlay src={track.canvasUrl} />
-            </div>
-          ) : null}
-        </div>
-      ) : hasLyricsText ? (
-        <section className="track-section">
-          <div className="kp-lyrics" style={{ maxHeight: 480 }}>
-            {lyricsLines.map((line, idx) => (
-              <button
-                key={idx}
-                type="button"
-                className={`kp-lyric-line ${idx === activeLyricIdx ? 'active' : ''}`}
-                onClick={() => {
-                  if (line.timeSec !== null && duration > 0) {
-                    seekTrack(Math.min(Math.max(line.timeSec / duration, 0), 1), track);
-                  }
-                }}
-              >
-                {line.time ? <span className="lyric-time">{line.time}</span> : null}
-                <span>{line.text}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      ) : (
-        <EmptyState message="Bài hát này chưa có lời." />
-      )}
+
+        {track.kind === 'Album' ? (
+          <SectionBlock title="Danh sách bài hát trong album" count={albumTracks.length}>
+            <TrackListTable
+              tracks={albumTracks}
+              onInspectTrack={(sid) => onOpenDetail({ type: 'song', id: sid })}
+              emptyMessage="Album chưa có bài hát nào."
+            />
+          </SectionBlock>
+        ) : null}
+
+        {track.kind === 'Bài hát' ? (
+          <section className="track-section" style={{ marginTop: 16 }}>
+            <h4>Video Canvas &amp; MV</h4>
+            {hasVideo ? (
+              <div className="track-video-panel">
+                {track.canvasUrl ? (
+                  <div className="video-block">
+                    <h4>Video Canvas</h4>
+                    <video className="canvas-preview" controls loop muted playsInline autoPlay src={track.canvasUrl} />
+                  </div>
+                ) : null}
+                {track.mvUrl ? (
+                  <div className="video-block">
+                    <h4>Video MV</h4>
+                    {mvEmbedUrl ? (
+                      <iframe
+                        className="video-embed"
+                        src={mvEmbedUrl}
+                        title={`MV ${track.name}`}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    ) : (
+                      <video className="video-player" controls playsInline src={track.mvUrl} onPlay={pausePlayer} />
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <p className="sub" style={{ margin: 0 }}>Chưa có video Canvas hoặc MV.</p>
+            )}
+          </section>
+        ) : null}
+
+        {track.kind === 'Bài hát' ? (
+          <section className="track-section" style={{ marginTop: 16 }}>
+            <h4>Lời bài hát</h4>
+            {hasLyricsText ? (
+              <div className="kp-lyrics" style={{ maxHeight: 480 }}>
+                {lyricsLines.map((line, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`kp-lyric-line ${idx === activeLyricIdx ? 'active' : ''}`}
+                    onClick={() => {
+                      if (line.timeSec !== null && duration > 0) {
+                        seekTrack(Math.min(Math.max(line.timeSec / duration, 0), 1), track);
+                      }
+                    }}
+                  >
+                    {line.time ? <span className="lyric-time">{line.time}</span> : null}
+                    <span>{line.text}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="sub" style={{ margin: 0 }}>Bài hát này chưa có lời.</p>
+            )}
+          </section>
+        ) : null}
+      </div>
 
       <ShareSongModal open={shareOpen} track={track} onClose={() => setShareOpen(false)} />
     </div>

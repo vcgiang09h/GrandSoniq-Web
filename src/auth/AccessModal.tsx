@@ -65,7 +65,18 @@ function FirebaseAuthPanel({
     return (
       <div className="form-grid">
         <div className="access-profile">
-          <InitialAvatar name={firebaseUser.displayName} src={firebaseUser.photoURL} size={44} />
+          <InitialAvatar
+            name={firebaseUser.displayName}
+            src={firebaseUser.photoURL}
+            size={44}
+            fallbackToLogo={
+              role === 'guest' ||
+              role === 'free' ||
+              role === 'premium' ||
+              role === 'expired' ||
+              role === 'locked'
+            }
+          />
           <div className="grow">
             <strong className="cut">{firebaseUser.displayName}</strong>
             <small className="sub cut">{firebaseUser.email || 'Tài khoản Firebase'}</small>
@@ -369,7 +380,18 @@ function FirestoreDemoList({
               className={`access-row access-row-btn ${isCurrent ? 'selected' : ''}`}
               onClick={() => void handleLogin(acc.email)}
             >
-              <InitialAvatar name={acc.displayName} src={avatarUrl} size={40} />
+              <InitialAvatar
+                name={acc.displayName}
+                src={avatarUrl}
+                size={40}
+                fallbackToLogo={
+                  acc.roleKey === 'guest' ||
+                  acc.roleKey === 'free' ||
+                  acc.roleKey === 'premium' ||
+                  acc.roleKey === 'expired' ||
+                  acc.roleKey === 'locked'
+                }
+              />
               <span className="grow">
                 <strong className="cut">{acc.displayName}</strong>
                 <small>
@@ -473,7 +495,18 @@ function AccessModalForm({
                   {key === 'artist' && data.artists[0] ? (
                     <Artwork item={data.artists[0]} />
                   ) : (
-                    <InitialAvatar name={p.name} src={p.avatarUrl} size={40} />
+                    <InitialAvatar
+                      name={p.name}
+                      src={p.avatarUrl}
+                      size={40}
+                      fallbackToLogo={
+                        key === 'guest' ||
+                        key === 'free' ||
+                        key === 'premium' ||
+                        key === 'expired' ||
+                        key === 'locked'
+                      }
+                    />
                   )}
                   <span className="grow">
                     <strong className="cut">{p.name}</strong>

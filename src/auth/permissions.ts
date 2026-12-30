@@ -182,7 +182,7 @@ export const NAVIGATION: Record<RoleKey, NavGroup[]> = {
     { label: 'Tài khoản', items: ['settings'] },
   ],
   admin: [
-    { label: 'Quản trị', items: ['home', 'users', 'publishers', 'genres'] },
+    { label: 'Quản trị', items: ['home', 'users', 'artists', 'publishers', 'genres'] },
     { label: 'Giám sát', items: ['orders', 'rooms', 'exports', 'audit'] },
     { label: 'Hệ thống', items: ['tiers', 'settings'] },
   ],
@@ -190,10 +190,15 @@ export const NAVIGATION: Record<RoleKey, NavGroup[]> = {
 
 export function allowedPagesForRole(role: RoleKey): PageKey[] {
   const list = NAVIGATION[role].flatMap((g) => g.items);
-  if (role === 'publisher' || role === 'admin' || role === 'locked') {
+  if (role === 'locked') {
     return list;
   }
-  return list.includes('top') ? list : [...list, 'top'];
+  const extra: PageKey[] = role === 'admin' ? ['top', 'artists'] : ['top'];
+  const merged = [...list];
+  for (const p of extra) {
+    if (!merged.includes(p)) merged.push(p);
+  }
+  return merged;
 }
 
 export function isListenerRole(role: RoleKey): boolean {
@@ -264,21 +269,16 @@ export function checkPerm(perm: string, roleKey: RoleKey, plans?: TierPlan[]): P
   switch (perm) {
     case 'BROWSE_CATALOG':
     case 'STREAM_PREVIEW_30S':
-      return s.isAdminOnly
-        ? { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin chỉ làm việc trong bảng quản trị, không nghe nhạc.' }
-        : { ok: true, msg: 'Mọi vai trò nghe nhạc đều xem được.' };
+      return { ok: true, msg: 'Mọi vai trò đang hoạt động đều xem được.' };
     case 'STREAM_FULL_TRACK':
-      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.roleKey === 'guest'
         ? { ok: false, reason: 'PREVIEW_LIMIT_REACHED', msg: `Khách chỉ nghe thử ${guestPlan.preview ?? 30} giây.` }
         : { ok: true, msg: 'Đã đăng nhập.' };
     case 'STREAM_HIGH_QUALITY':
-      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.effectiveTier === 'premium'
         ? { ok: true, msg: 'Đạt chuẩn 320 kbps.' }
         : { ok: false, reason: 'PREMIUM_REQUIRED', msg: 'Yêu cầu Premium (hoặc vai trò miễn Premium).' };
     case 'STREAM_LOSSLESS':
-      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.effectiveTier === 'premium' && (s.isExempt || premPlan.quality === 'Lossless')
         ? { ok: true, msg: 'FLAC Lossless khả dụng.' }
         : { ok: false, reason: 'PREMIUM_REQUIRED', msg: 'Yêu cầu Premium + chính sách Lossless.' };
@@ -286,7 +286,6 @@ export function checkPerm(perm: string, roleKey: RoleKey, plans?: TierPlan[]): P
     case 'REORDER_QUEUE':
     case 'DOWNLOAD_OFFLINE':
     case 'AD_FREE':
-      if (s.isAdminOnly) return { ok: false, reason: 'ADMIN_NO_PLAYBACK', msg: 'Admin không sử dụng trình phát nhạc.' };
       return s.effectiveTier === 'premium'
         ? { ok: true, msg: s.isExempt ? 'Miễn Premium theo vai trò.' : 'Đang có gói Premium.' }
         : {
@@ -308,7 +307,8 @@ export function checkPerm(perm: string, roleKey: RoleKey, plans?: TierPlan[]): P
       return { ok: true, msg: 'Được phép theo dõi.' };
     case 'JOIN_LIVE_JAM':
       if (s.roleKey === 'guest') return { ok: false, reason: 'UNAUTHENTICATED_GUEST', msg: 'Cần đăng nhập.' };
-      if (s.isRestrictedFriendsLiveJam) return { ok: false, reason: 'INSUFFICIENT_ROLE', msg: 'Artist/Editor/Admin không dùng Live Jam cá nhân.' };
+      if (s.isAdminOnly) return { ok: true, msg: 'Admin vào giám sát phòng ẩn danh (không hiện thành viên).' };
+      if (s.isRestrictedFriendsLiveJam) return { ok: false, reason: 'INSUFFICIENT_ROLE', msg: 'Artist/Editor không dùng Live Jam cá nhân.' };
       return { ok: true, msg: 'Được tham gia phòng Live Jam.' };
     case 'CREATE_LIVE_JAM':
       if (s.isRestrictedFriendsLiveJam) return { ok: false, reason: 'INSUFFICIENT_ROLE', msg: 'Artist/Editor/Admin không dùng Live Jam cá nhân.' };

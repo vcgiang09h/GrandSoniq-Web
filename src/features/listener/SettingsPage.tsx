@@ -1,7 +1,7 @@
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { accessSummary, ROLES } from '@/auth/permissions';
+import { accessSummary, isListenerRole, ROLES } from '@/auth/permissions';
 import { InitialAvatar } from '@/components/Artwork';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
@@ -47,6 +47,7 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
   const st = data.userSettings;
   const p = currentProfile(role);
   const isStaff = s.isRestrictedSocial;
+  const hidePersonalDemographics = role === 'admin' || role === 'editor' || role === 'publisher';
   const canHigh = s.effectiveTier === 'premium';
 
   const [profileOpen, setProfileOpen] = useState(false);
@@ -89,7 +90,12 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
       setPErr('Hãy nhập đầy đủ nội dung bắt buộc.');
       return;
     }
-    updateAccountProfile(role, { name: tn, email: pEmail.trim(), gender: pGender, birthDate: pBirth });
+    updateAccountProfile(
+      role,
+      hidePersonalDemographics
+        ? { name: tn, email: pEmail.trim() }
+        : { name: tn, email: pEmail.trim(), gender: pGender, birthDate: pBirth }
+    );
     setProfileOpen(false);
     setPErr('');
   };
@@ -187,6 +193,7 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
               name={p.name}
               src={firebaseUser?.photoURL || p.avatarUrl}
               size={88}
+              fallbackToLogo={isListenerRole(role) || role === 'locked'}
             />
           </div>
           <div className="pub-hero-copy">
@@ -387,8 +394,11 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
 
       {isFirestoreStoreEnabled && firebaseUser ? (
         <section className="settings-group">
-          <div className="line" style={{ marginBottom: 8 }}>
-            <h3>Thiết bị đăng nhập</h3>
+          <div className="settings-row" style={{ paddingBottom: 12 }}>
+            <div className="s-meta">
+              <h3 style={{ margin: 0, padding: 0, border: 0 }}>Thiết bị đăng nhập</h3>
+              <small>Quản lý các thiết bị đang giữ phiên đăng nhập tài khoản này</small>
+            </div>
             {otherDevices.length > 0 ? (
               <button
                 type="button"
@@ -406,8 +416,8 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
             ) : null}
           </div>
           {thisDevice ? (
-            <div className="device-card">
-              <div className="device-meta">
+            <div className="settings-row">
+              <div className="s-meta">
                 <b>{thisDevice.deviceName} · Thiết bị này</b>
                 <small>
                   {thisDevice.platform} {thisDevice.appVersion ? `· ${thisDevice.appVersion}` : ''} · Hoạt động:{' '}
@@ -418,8 +428,8 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
             </div>
           ) : null}
           {otherDevices.map((dev) => (
-            <div key={dev.deviceId} className="device-card">
-              <div className="device-meta">
+            <div key={dev.deviceId} className="settings-row">
+              <div className="s-meta">
                 <b>{dev.deviceName}</b>
                 <small>
                   {dev.platform} {dev.appVersion ? `· ${dev.appVersion}` : ''} · Hoạt động:{' '}
@@ -442,7 +452,9 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
             </div>
           ))}
           {!thisDevice && !otherDevices.length ? (
-            <p className="sub">Chưa ghi nhận phiên thiết bị nào.</p>
+            <div className="settings-row">
+              <small className="sub">Chưa ghi nhận phiên thiết bị nào.</small>
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -458,20 +470,24 @@ export function SettingsPage({ onOpenFeedback }: { onOpenFeedback: () => void })
               Email
               <input value={pEmail} onChange={(e) => setPEmail(e.target.value)} maxLength={100} />
             </label>
-            <label className="field">
-              Giới tính
-              <select value={pGender} onChange={(e) => setPGender(e.target.value)}>
-                {['Chưa cập nhật', 'Nam', 'Nữ', 'Khác'].map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Ngày sinh
-              <input type="date" value={pBirth} onChange={(e) => setPBirth(e.target.value)} />
-            </label>
+            {!hidePersonalDemographics ? (
+              <>
+                <label className="field">
+                  Giới tính
+                  <select value={pGender} onChange={(e) => setPGender(e.target.value)}>
+                    {['Chưa cập nhật', 'Nam', 'Nữ', 'Khác'].map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Ngày sinh
+                  <input type="date" value={pBirth} onChange={(e) => setPBirth(e.target.value)} />
+                </label>
+              </>
+            ) : null}
           </div>
           {pErr ? <p className="error" role="alert">{pErr}</p> : null}
           <div className="modal-actions">

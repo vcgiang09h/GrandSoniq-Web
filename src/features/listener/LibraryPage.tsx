@@ -158,7 +158,7 @@ export function LibraryPage({
                     {a.name}
                   </button>
                 </div>
-                <button type="button" className="btn small" onClick={() => toggleFollowArtist(a.id)}>
+                <button type="button" className="btn small" onClick={() => toggleFollowArtist(a.id, role)}>
                   Đang theo dõi
                 </button>
               </article>
@@ -191,7 +191,7 @@ export function LibraryPage({
                       Xem chi tiết
                     </button>
                   ) : null}
-                  <button type="button" className="btn small" onClick={() => toggleFollowPublisher(c.id)}>
+                  <button type="button" className="btn small" onClick={() => toggleFollowPublisher(c.id, role)}>
                     Đang theo dõi
                   </button>
                 </div>

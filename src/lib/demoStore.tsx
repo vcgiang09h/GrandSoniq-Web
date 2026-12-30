@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
-import { accessSummary, ROLES } from '@/auth/permissions';
+import { accessSummary, checkPerm, ROLES } from '@/auth/permissions';
 import { extractAdminRoles, type AuthUserDoc } from '@/auth/roleResolver';
 import { getFirebaseServices, isFirestoreStoreEnabled } from '@/lib/firebase';
 import { norm } from '@/lib/format';
@@ -446,12 +446,13 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       const saved = data.accountProfiles?.[roleKey] || {};
       const avatarCandidate =
         saved.avatarUrl || (roleKey === 'artist' ? data.artists[0]?.cover || undefined : undefined);
+      const isStaffNoDemo = roleKey === 'admin' || roleKey === 'editor' || roleKey === 'publisher';
       return {
         name: saved.name || (roleKey === 'artist' ? data.artists[0]?.name || r.displayName : r.displayName),
         email: saved.email || r.email || '',
         avatarUrl: avatarCandidate && isRealImageUrl(avatarCandidate) ? avatarCandidate : undefined,
-        gender: saved.gender || 'Chưa cập nhật',
-        birthDate: saved.birthDate || '',
+        gender: isStaffNoDemo ? '' : saved.gender || 'Chưa cập nhật',
+        birthDate: isStaffNoDemo ? '' : saved.birthDate || '',
       };
     },
     [data.accountProfiles, data.artists]
@@ -970,8 +971,19 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const toggleFollowArtist = useCallback(
-    (artistId: string) => {
+    (artistId: string, role?: RoleKey, ownArtistId?: string) => {
       if (!artistId) return;
+      if (role) {
+        const perm = checkPerm('SOCIAL_INTERACT', role, data.plans);
+        if (!perm.ok) {
+          showToast(perm.msg);
+          return;
+        }
+        if (role === 'artist' && ownArtistId && artistId === ownArtistId) {
+          showToast('Bạn không thể tự theo dõi chính mình.');
+          return;
+        }
+      }
       if (!firestoreRepo || !activeUid) {
         showToast('Cần đăng nhập để theo dõi nghệ sĩ.');
         return;
@@ -983,12 +995,23 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         exists ? `Đã bỏ theo dõi ${artist?.name || 'nghệ sĩ'}.` : `Đã theo dõi ${artist?.name || 'nghệ sĩ'}.`
       );
     },
-    [activeUid, data.artists, data.followingArtistIds, firestoreRepo, runRemote, showToast]
+    [activeUid, data.artists, data.followingArtistIds, data.plans, firestoreRepo, runRemote, showToast]
   );
 
   const toggleFollowPublisher = useCallback(
-    (publisherId: string) => {
+    (publisherId: string, role?: RoleKey, ownPublisherId?: string) => {
       if (!publisherId) return;
+      if (role) {
+        const perm = checkPerm('SOCIAL_INTERACT', role, data.plans);
+        if (!perm.ok) {
+          showToast(perm.msg);
+          return;
+        }
+        if (role === 'publisher' && ownPublisherId && publisherId === ownPublisherId) {
+          showToast('Bạn không thể tự theo dõi đơn vị của mình.');
+          return;
+        }
+      }
       if (!firestoreRepo || !activeUid) {
         showToast('Cần đăng nhập để theo dõi nhà phát hành.');
         return;
@@ -1000,12 +1023,19 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         exists ? `Đã bỏ theo dõi ${pub?.name || 'nhà phát hành'}.` : `Đã theo dõi ${pub?.name || 'nhà phát hành'}.`
       );
     },
-    [activeUid, data.companies, data.followingPublisherIds, firestoreRepo, runRemote, showToast]
+    [activeUid, data.companies, data.followingPublisherIds, data.plans, firestoreRepo, runRemote, showToast]
   );
 
   const toggleFollowUser = useCallback(
-    (targetUid: string, targetName?: string) => {
+    (targetUid: string, targetName?: string, role?: RoleKey) => {
       if (!targetUid || targetUid === activeUid) return;
+      if (role) {
+        const perm = checkPerm('SOCIAL_INTERACT', role, data.plans);
+        if (!perm.ok) {
+          showToast(perm.msg);
+          return;
+        }
+      }
       if (!firestoreRepo || !activeUid) {
         showToast('Cần đăng nhập để theo dõi người dùng.');
         return;
@@ -1016,7 +1046,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         exists ? `Đã bỏ theo dõi ${targetName || 'người dùng'}.` : `Đã theo dõi ${targetName || 'người dùng'}.`
       );
     },
-    [activeUid, data.followingUserIds, firestoreRepo, runRemote, showToast]
+    [activeUid, data.followingUserIds, data.plans, firestoreRepo, runRemote, showToast]
   );
 
   const createUserPlaylist = useCallback(

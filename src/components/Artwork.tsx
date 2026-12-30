@@ -60,11 +60,13 @@ export function InitialAvatar({
   src,
   size = 40,
   className = '',
+  fallbackToLogo = false,
 }: {
   name: string;
   src?: string | null;
   size?: number;
   className?: string;
+  fallbackToLogo?: boolean;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const validSrc = src && isRealImageUrl(src) && failedSrc !== src ? src : undefined;
@@ -82,6 +84,18 @@ export function InitialAvatar({
           referrerPolicy="no-referrer"
           onError={() => setFailedSrc(validSrc)}
         />
+      </span>
+    );
+  }
+
+  if (fallbackToLogo) {
+    return (
+      <span
+        className={`avatar-init has-img avatar-logo-fallback ${className}`.trim()}
+        style={{ ['--size' as string]: `${size}px` }}
+        aria-hidden="true"
+      >
+        <img src="/assets/logo.png" alt="" />
       </span>
     );
   }

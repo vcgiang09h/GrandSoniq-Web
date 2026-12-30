@@ -60,9 +60,9 @@ export interface DemoStoreContextValue {
   updateSettings: (patch: Partial<UserSettings>, toastMsg?: string) => void;
   updateAccountProfile: (role: RoleKey, profile: AccountProfile) => void;
   toggleFavorite: (trackId: string, role: RoleKey) => void;
-  toggleFollowArtist: (artistId: string) => void;
-  toggleFollowPublisher: (publisherId: string) => void;
-  toggleFollowUser: (targetUid: string, targetName?: string) => void;
+  toggleFollowArtist: (artistId: string, role?: RoleKey, activeArtistId?: string) => void;
+  toggleFollowPublisher: (publisherId: string, role?: RoleKey, activePublisherId?: string) => void;
+  toggleFollowUser: (targetUid: string, targetName?: string, role?: RoleKey) => void;
   createUserPlaylist: (name: string, access: PlaylistAccess, role: RoleKey, songIds?: string[]) => void;
   addSongToPlaylist: (playlistId: string, songId: string, role: RoleKey) => void;
   updateUserPlaylist: (id: string, name: string, access: PlaylistAccess, role: RoleKey) => void;

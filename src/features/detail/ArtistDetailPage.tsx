@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useAuth } from '@/auth/useAuth';
+import { accessSummary, checkPerm } from '@/auth/permissions';
 import { Artwork, InitialAvatar } from '@/components/Artwork';
 import { Icon } from '@/components/Icons';
 import { EmptyState, SectionBlock, TierPill } from '@/components/StatusTag';
@@ -22,9 +23,13 @@ export function ArtistDetailPage({
   onBack: () => void;
   onOpenDetail: (target: DetailTarget) => void;
 }) {
-  const { role } = useAuth();
+  const { role, activeArtistId, navigate, openAccessModal } = useAuth();
   const { data, toggleFollowArtist } = useDemoStore();
   const { currentSongId, playerPlaying, playTrack } = useAudio();
+  const s = accessSummary(role);
+  const socialPerm = checkPerm('SOCIAL_INTERACT', role, data.plans);
+  const isSelfArtist = role === 'artist' && artistId === activeArtistId;
+  const canPlay = !s.isLocked;
 
   const artist = data.artists.find((a) => a.id === artistId);
   const isFollowing = (data.followingArtistIds ?? []).includes(artistId);
@@ -95,7 +100,7 @@ export function ArtistDetailPage({
           <h1>{artist.name}</h1>
           {artist.bio ? <p className="sub">{artist.bio}</p> : null}
           <div className="dp-hero-actions">
-            {firstPlayable ? (
+            {canPlay && firstPlayable ? (
               <button
                 type="button"
                 className="btn primary dp-play-cta"
@@ -105,15 +110,27 @@ export function ArtistDetailPage({
                 {isPlayingHere ? 'Tạm dừng' : 'Phát nhạc'}
               </button>
             ) : null}
-            <button
-              type="button"
-              className={`btn ${isFollowing ? '' : firstPlayable ? '' : 'primary'}`}
-              aria-pressed={isFollowing}
-              onClick={() => toggleFollowArtist(artist.id)}
-            >
-              <Icon name={isFollowing ? 'check' : 'plus'} />
-              {isFollowing ? 'Đang theo dõi' : 'Theo dõi'}
-            </button>
+            {isSelfArtist ? (
+              <button type="button" className="btn" onClick={() => navigate('profile')}>
+                <Icon name="edit" />
+                Hồ sơ của tôi
+              </button>
+            ) : socialPerm.ok ? (
+              <button
+                type="button"
+                className={`btn ${isFollowing ? '' : canPlay && firstPlayable ? '' : 'primary'}`}
+                aria-pressed={isFollowing}
+                onClick={() => toggleFollowArtist(artist.id, role, activeArtistId)}
+              >
+                <Icon name={isFollowing ? 'check' : 'plus'} />
+                {isFollowing ? 'Đang theo dõi' : 'Theo dõi'}
+              </button>
+            ) : role === 'guest' ? (
+              <button type="button" className="btn" onClick={() => openAccessModal()}>
+                <Icon name="plus" />
+                Đăng nhập để theo dõi
+              </button>
+            ) : null}
             {linkedPublishers.map((pub) => (
               <button
                 key={pub.id}

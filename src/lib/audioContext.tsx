@@ -120,8 +120,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
 
   const playTrack = useCallback(
     async (id: string, role: RoleKey) => {
-      if (role === 'admin' || role === 'locked') {
-        showToast(role === 'admin' ? 'Tài khoản quản trị không dùng trình phát nhạc.' : 'Tài khoản đang bị tạm khóa.');
+      if (role === 'locked') {
+        showToast('Tài khoản đang bị tạm khóa.');
         return;
       }
       const audio = playerAudioRef.current;

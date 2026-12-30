@@ -5,10 +5,10 @@ import { PeriodPicker } from '@/components/DataTable';
 import { Icon } from '@/components/Icons';
 import { PerformanceChart } from '@/components/PerformanceChart';
 import { EmptyState, PageHeader, SectionBlock } from '@/components/StatusTag';
-import { exportTrendCsv } from '@/lib/trend';
+import { exportOverviewReportCsv } from '@/lib/trend';
 import { useDemoStore } from '@/lib/useDemoStore';
 import { num } from '@/lib/format';
-import type { PageKey, TrackKind } from '@/lib/types';
+import type { TrackKind } from '@/lib/types';
 import type { DetailTarget } from '@/features/detail/types';
 import { ListenerHomeSection } from '@/features/overview/ListenerHomeSection';
 import {
@@ -76,26 +76,36 @@ export function OverviewPage({
   if (role === 'admin') {
     const lockedCount = data.users.filter((u) => u.locked).length;
     const activeRooms = data.rooms.filter((r) => r.active).length;
-    const revenue = data.orders.filter((o) => o.status === 'Thành công').reduce((s, o) => s + o.amount, 0);
-    const quickLinks: Array<[string, PageKey, Parameters<typeof Icon>[0]['name']]> = [
-      ['Người dùng', 'users', 'people'],
-      ['Nhà phát hành', 'publishers', 'box'],
-      ['Thể loại', 'genres', 'queue'],
-      ['Gói & hạn mức', 'tiers', 'controls'],
-      ['Phòng nghe chung', 'rooms', 'wave'],
-      ['Nhật ký dữ liệu', 'exports', 'download'],
-      ['Nhật ký hoạt động', 'audit', 'clock'],
-    ];
+    const revenue = data.orders
+      .filter((o) => o.status === 'paid' || o.status === 'Thành công')
+      .reduce((s, o) => s + o.amount, 0);
 
     return (
       <>
         <PageHeader
           title="Tổng quan quản trị"
           actions={
-            <button type="button" className="btn primary" onClick={() => exportTrendCsv(myTracks, role, period)}>
-              <Icon name="download" />
-              Xuất báo cáo
-            </button>
+            <>
+              <PeriodPicker value={period} onChange={setPeriod} />
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() =>
+                  exportOverviewReportCsv({
+                    tracks: myTracks,
+                    reports: data.reports,
+                    artistReports: data.artistReports,
+                    orders: data.orders,
+                    users: data.users,
+                    role,
+                    days: period,
+                  })
+                }
+              >
+                <Icon name="download" />
+                Xuất báo cáo
+              </button>
+            </>
           }
         />
         <div className="rbac-summary">
@@ -122,16 +132,6 @@ export function OverviewPage({
             <strong>{num(revenue)} ₫</strong>
           </div>
         </div>
-        <SectionBlock title="Truy cập nhanh">
-          <div className="tools">
-            {quickLinks.map(([label, target, iconName]) => (
-              <button key={target} type="button" className="btn" onClick={() => navigate(target)}>
-                <Icon name={iconName} />
-                {label}
-              </button>
-            ))}
-          </div>
-        </SectionBlock>
         <div className="dashboard" style={{ marginTop: 28 }}>
           <PerformanceChart role={role} period={period} />
           <SpotlightCard role={role} myTracks={myTracks} onNavigate={(p) => navigate(p)} />
@@ -145,7 +145,13 @@ export function OverviewPage({
           }
         >
           <div className="studio-ranks">
-            <TopSongsCard role={role} period={period} myTracks={myTracks} onInspect={onInspectTrack} onNavigateTop={() => navigate('top')} />
+            <TopSongsCard
+              role={role}
+              period={period}
+              myTracks={myTracks}
+              onInspect={onInspectTrack}
+              onNavigateTop={() => navigate('top')}
+            />
             <PeopleRank
               role={role}
               period={period}
@@ -197,7 +203,13 @@ export function OverviewPage({
           }
         >
           <div className="studio-ranks">
-            <TopSongsCard role={role} period={period} myTracks={myTracks} onInspect={onInspectTrack} onNavigateTop={() => navigate('top')} />
+            <TopSongsCard
+              role={role}
+              period={period}
+              myTracks={myTracks}
+              onInspect={onInspectTrack}
+              onNavigateTop={() => navigate('top')}
+            />
             <PeopleRank
               role={role}
               period={period}

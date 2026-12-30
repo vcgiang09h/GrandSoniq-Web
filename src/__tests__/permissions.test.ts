@@ -27,8 +27,12 @@ describe('permissions & RBAC matrix', () => {
     expect(allowedPagesForRole('free')).toContain('top');
     expect(allowedPagesForRole('premium')).toContain('top');
     expect(allowedPagesForRole('artist')).toContain('top');
-    expect(allowedPagesForRole('publisher')).not.toContain('top');
-    expect(allowedPagesForRole('admin')).not.toContain('top');
+    expect(allowedPagesForRole('publisher')).toContain('top');
+    expect(allowedPagesForRole('admin')).toContain('top');
+    expect(allowedPagesForRole('admin')).toContain('artists');
+    expect(NAVIGATION.publisher.flatMap((g) => g.items)).not.toContain('top');
+    expect(NAVIGATION.admin.flatMap((g) => g.items)).not.toContain('top');
+    expect(NAVIGATION.admin.flatMap((g) => g.items)).toContain('artists');
     expect(allowedPagesForRole('locked')).not.toContain('top');
   });
 
@@ -70,12 +74,13 @@ describe('permissions & RBAC matrix', () => {
     expect(checkPerm('STREAM_FULL_TRACK', 'guest').ok).toBe(false);
     expect(checkPerm('STREAM_HIGH_QUALITY', 'free').ok).toBe(false);
     expect(checkPerm('STREAM_LOSSLESS', 'premium').ok).toBe(true);
-    expect(checkPerm('BROWSE_CATALOG', 'admin').ok).toBe(false);
-    expect(checkPerm('STREAM_PREVIEW_30S', 'admin').ok).toBe(false);
-    expect(checkPerm('STREAM_FULL_TRACK', 'admin').ok).toBe(false);
+    expect(checkPerm('BROWSE_CATALOG', 'admin').ok).toBe(true);
+    expect(checkPerm('STREAM_PREVIEW_30S', 'admin').ok).toBe(true);
+    expect(checkPerm('STREAM_FULL_TRACK', 'admin').ok).toBe(true);
     expect(checkPerm('STREAM_LOSSLESS', 'artist').ok).toBe(true);
     expect(checkPerm('JOIN_LIVE_JAM', 'artist').ok).toBe(false);
     expect(checkPerm('JOIN_LIVE_JAM', 'editor').ok).toBe(false);
+    expect(checkPerm('JOIN_LIVE_JAM', 'admin').ok).toBe(true);
     expect(checkPerm('SOCIAL_INTERACT', 'editor').ok).toBe(false);
     expect(checkPerm('SOCIAL_INTERACT', 'publisher').ok).toBe(true);
     expect(checkPerm('MANAGE_PERSONAL_LIBRARY', 'artist').ok).toBe(false);

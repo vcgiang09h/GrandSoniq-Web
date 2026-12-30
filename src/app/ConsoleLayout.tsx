@@ -103,6 +103,7 @@ export function ConsoleLayout() {
     setPlayerVolume,
     togglePlayerMute,
     togglePlayerLoop,
+    stopPlayer,
   } = useAudio();
 
   const [finderOpen, setFinderOpen] = useState(false);
@@ -219,7 +220,7 @@ export function ConsoleLayout() {
     return isPlayable(cur) ? cur : undefined;
   }, [currentSongId, playableCatalog]);
 
-  const hasMiniPlayer = !s.isAdminOnly && !s.isLocked && Boolean(activeSong);
+  const hasMiniPlayer = !s.isLocked && Boolean(activeSong);
 
   const queueTracks = useMemo(
     () => playableCatalog.filter((t) => isPlayable(t) && (t.status === 'approved' || t.id === currentSongId)),
@@ -385,7 +386,7 @@ export function ConsoleLayout() {
           />
         );
       case 'top':
-        return <TopChartsPage onInspectTrack={setInspectTrackId} />;
+        return <TopChartsPage onInspectTrack={setInspectTrackId} onOpenDetail={openDetail} />;
       case 'library':
         return <LibraryPage onInspectTrack={setInspectTrackId} onOpenDetail={openDetail} />;
       case 'ai-playlist':
@@ -686,6 +687,7 @@ export function ConsoleLayout() {
                   : firebaseUser?.photoURL || profile.avatarUrl
               }
               size={38}
+              fallbackToLogo={isListenerRole(role) || role === 'locked'}
             />
           </button>
         </div>
@@ -871,6 +873,21 @@ export function ConsoleLayout() {
                 >
                   <Icon name="panelRight" />
                 </button>
+                {role === 'admin' ? (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Tắt trình phát nhạc"
+                    aria-label="Tắt trình phát nhạc"
+                    onClick={() => {
+                      setNowPlayingOpen(false);
+                      setKaraokeOpen(false);
+                      stopPlayer();
+                    }}
+                  >
+                    <Icon name="close" />
+                  </button>
+                ) : null}
               </div>
             </>
           ) : (
@@ -996,6 +1013,7 @@ export function ConsoleLayout() {
                   : firebaseUser?.photoURL || profile.avatarUrl
               }
               size={76}
+              fallbackToLogo={isListenerRole(role) || role === 'locked'}
             />
           </div>
           <div className="pub-hero-copy">
@@ -1007,12 +1025,14 @@ export function ConsoleLayout() {
             <small className="sub">{profile.email || 'Chưa đăng nhập'}</small>
           </div>
         </div>
-        <InfoList
-          rows={[
-            ['Giới tính', profile.gender || 'Chưa cập nhật'],
-            ['Ngày sinh', profile.birthDate || 'Chưa cập nhật'],
-          ]}
-        />
+        {role !== 'admin' && role !== 'editor' && role !== 'publisher' ? (
+          <InfoList
+            rows={[
+              ['Giới tính', profile.gender || 'Chưa cập nhật'],
+              ['Ngày sinh', profile.birthDate || 'Chưa cập nhật'],
+            ]}
+          />
+        ) : null}
         <div className="modal-actions">
           {allowedPagesForRole(role).includes('profile') ? (
             <button

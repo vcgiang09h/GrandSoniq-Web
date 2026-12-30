@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { accessSummary } from '@/auth/permissions';
+import { accessSummary, isListenerRole } from '@/auth/permissions';
 import { InitialAvatar } from '@/components/Artwork';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
@@ -42,6 +42,7 @@ export function UserProfilePage({
   } = useDemoStore();
 
   const s = accessSummary(role);
+  const hidePersonalDemographics = role === 'admin' || role === 'editor' || role === 'publisher';
   const profile = currentProfile(role);
   const avatarSrc = firebaseUser?.photoURL || profile.avatarUrl;
 
@@ -135,7 +136,12 @@ export function UserProfilePage({
     e.preventDefault();
     const trimmed = pName.trim();
     if (!trimmed) return;
-    updateAccountProfile(role, { name: trimmed, email: pEmail.trim(), gender: pGender, birthDate: pBirth });
+    updateAccountProfile(
+      role,
+      hidePersonalDemographics
+        ? { name: trimmed, email: pEmail.trim() }
+        : { name: trimmed, email: pEmail.trim(), gender: pGender, birthDate: pBirth }
+    );
     setEditOpen(false);
   };
 
@@ -198,7 +204,12 @@ export function UserProfilePage({
       <section className="pub-hero-card">
         <div className="pub-hero-main">
           <div className="pub-hero-avatar">
-            <InitialAvatar name={profile.name} src={avatarSrc} size={104} />
+            <InitialAvatar
+              name={profile.name}
+              src={avatarSrc}
+              size={104}
+              fallbackToLogo={isListenerRole(role) || role === 'locked'}
+            />
           </div>
           <div className="pub-hero-copy">
             <div className="pub-hero-badges">
@@ -362,20 +373,24 @@ export function UserProfilePage({
               Email
               <input value={pEmail} onChange={(e) => setPEmail(e.target.value)} maxLength={100} />
             </label>
-            <label className="field">
-              Giới tính
-              <select value={pGender} onChange={(e) => setPGender(e.target.value)}>
-                {['Chưa cập nhật', 'Nam', 'Nữ', 'Khác'].map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              Ngày sinh
-              <input type="date" value={pBirth} onChange={(e) => setPBirth(e.target.value)} />
-            </label>
+            {!hidePersonalDemographics ? (
+              <>
+                <label className="field">
+                  Giới tính
+                  <select value={pGender} onChange={(e) => setPGender(e.target.value)}>
+                    {['Chưa cập nhật', 'Nam', 'Nữ', 'Khác'].map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  Ngày sinh
+                  <input type="date" value={pBirth} onChange={(e) => setPBirth(e.target.value)} />
+                </label>
+              </>
+            ) : null}
           </div>
           <div className="modal-actions">
             <button type="button" className="btn" onClick={() => setEditOpen(false)}>

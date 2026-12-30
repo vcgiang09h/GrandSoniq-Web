@@ -269,55 +269,59 @@ dialog .head h2 {
 .track-kpi-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 14px;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 
 .track-kpi-item {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: #181e1c;
   border: 1px solid rgba(255, 255, 255, 0.07);
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .track-kpi-item small {
   font-size: 0.72rem;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .track-kpi-item strong {
-  font-size: 1.05rem;
-  font-weight: 740;
+  font-size: 1.2rem;
+  font-weight: 760;
   color: #f6f8f5;
   font-variant-numeric: tabular-nums;
 }
 
 .track-tabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  margin-bottom: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 0 0 16px;
+  max-width: 100%;
 }
 
 .track-tabs button {
-  padding: 7px 14px;
+  flex: 0 0 auto;
+  padding: 8px 18px;
   border-radius: 999px;
-  font-size: 0.83rem;
-  font-weight: 600;
+  font-size: 0.84rem;
+  font-weight: 620;
   color: var(--muted);
+  white-space: nowrap;
   transition: background 0.14s ease, color 0.14s ease;
 }
 
 .track-tabs button:hover {
   color: #fff;
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .track-tabs button.active {
@@ -775,36 +779,36 @@ dialog .head h2 {
 .dp-hero {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 28px;
+  gap: 24px;
   align-items: center;
-  padding: 28px 30px;
-  border-radius: 20px;
-  background: radial-gradient(circle at 86% 18%, rgba(223, 255, 115, 0.18), transparent 48%),
-    radial-gradient(circle at 12% 90%, rgba(45, 168, 164, 0.18), transparent 45%),
-    linear-gradient(145deg, rgba(24, 42, 37, 0.92), rgba(18, 22, 21, 0.97));
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 24px 26px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 88% 18%, rgba(223, 255, 115, 0.14), transparent 46%),
+    radial-gradient(circle at 12% 90%, rgba(45, 168, 164, 0.14), transparent 45%),
+    linear-gradient(145deg, rgba(22, 34, 31, 0.94), rgba(17, 21, 20, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .dp-hero-art .art {
-  --size: 168px;
-  width: 168px;
-  height: 168px;
+  --size: 148px;
+  width: 148px;
+  height: 148px;
   border-radius: 14px;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.48);
 }
 
 .dp-hero-copy {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   justify-items: start;
 }
 
 .dp-hero-copy h1 {
-  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
-  font-weight: 840;
-  letter-spacing: -0.045em;
-  line-height: 1.08;
+  font-size: clamp(1.6rem, 2.8vw, 2.4rem);
+  font-weight: 820;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
   color: #fff;
 }
 
@@ -856,6 +860,30 @@ dialog .head h2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+  align-items: start;
+}
+.dp-info-grid .track-section {
+  background: #181e1c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 18px 20px;
+  border-radius: 16px;
+  gap: 12px;
+}
+.dp-info-grid .track-kv {
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.dp-info-grid .track-kv:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.dp-flag-group {
+  display: grid;
+  gap: 7px;
+}
+.dp-flag-label {
+  font-size: 0.74rem;
+  color: var(--muted);
 }
 
 .dp-credit-btn {
