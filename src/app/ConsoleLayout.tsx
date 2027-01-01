@@ -4,6 +4,7 @@ import {
   accessSummary,
   allowedPagesForRole,
   canModerateRole,
+  capPreviewDuration,
   isListenerRole,
   NAVIGATION,
   PAGES,
@@ -34,11 +35,14 @@ import { OverviewPage } from '@/features/overview/OverviewPage';
 import { TracksPage } from '@/features/catalog/TracksPage';
 import { TopChartsPage } from '@/features/catalog/TopChartsPage';
 import { ReleaseFormModal } from '@/features/catalog/ReleaseFormModal';
-import { TrackDetailPage } from '@/features/detail/TrackDetailPage';
-import { PlaylistDetailPage } from '@/features/detail/PlaylistDetailPage';
+import { GenreDetailPage } from '@/features/detail/GenreDetailPage';
 import { ArtistDetailPage } from '@/features/detail/ArtistDetailPage';
+import { PlaylistDetailPage } from '@/features/detail/PlaylistDetailPage';
 import { PublisherDetailPage } from '@/features/detail/PublisherDetailPage';
+import { TrackDetailPage } from '@/features/detail/TrackDetailPage';
+import { DetailNavContext } from '@/features/detail/detailNavContext';
 import type { DetailTarget } from '@/features/detail/types';
+import { toGenreDetailTarget } from '@/lib/genres';
 import { UsersPage } from '@/features/users/UsersPage';
 import { CompanyPage, PublishersPage } from '@/features/users/PublishersPage';
 import { ArtistModal, ArtistsPage, ProfilePage } from '@/features/users/ArtistsPage';
@@ -251,16 +255,22 @@ export function ConsoleLayout() {
     const links = allowedPagesForRole(role)
       .filter((id) => norm(PAGES[id][0]).includes(q))
       .map((id) => ({ type: 'page' as const, id, label: PAGES[id][0], icon: PAGES[id][1] }));
+    const genres = q
+      ? data.genres
+          .filter((g) => norm(g.name).includes(q))
+          .slice(0, 5)
+          .map((g) => ({ type: 'genre' as const, genre: g }))
+      : [];
     const scopeTracks =
       isListenerRole(role) || role === 'artist' || role === 'publisher'
         ? playableCatalog
         : data.tracks;
     const tracks = scopeTracks
-      .filter((t) => norm(`${t.name} ${artistName(t)}`).includes(q))
+      .filter((t) => norm(`${t.name} ${artistName(t)} ${t.genre}`).includes(q))
       .slice(0, 10)
       .map((t) => ({ type: 'track' as const, track: t }));
-    return { links, tracks };
-  }, [artistName, data.tracks, finderQuery, playableCatalog, role]);
+    return { links, genres, tracks };
+  }, [artistName, data.genres, data.tracks, finderQuery, playableCatalog, role]);
 
   // Close popovers on outside click / keyboard shortcuts
   useEffect(() => {
@@ -335,6 +345,17 @@ export function ConsoleLayout() {
           <PublisherDetailPage
             key={`publisher-${detailTarget.id}`}
             publisherId={detailTarget.id}
+            onBack={goBackDetail}
+            onOpenDetail={openDetail}
+          />
+        );
+      }
+      if (detailTarget.type === 'genre') {
+        return (
+          <GenreDetailPage
+            key={`genre-${detailTarget.id}-${detailTarget.name || ''}`}
+            genreId={detailTarget.id}
+            genreName={detailTarget.name}
             onBack={goBackDetail}
             onOpenDetail={openDetail}
           />
@@ -437,7 +458,7 @@ export function ConsoleLayout() {
       case 'orders':
         return <OrdersPage />;
       case 'genres':
-        return <GenresPage />;
+        return <GenresPage onOpenDetail={openDetail} />;
       case 'rooms':
         return <RoomsPage />;
       case 'exports':
@@ -477,7 +498,8 @@ export function ConsoleLayout() {
     setFbErr('');
   };
 
-  const duration = activeSong?.id === currentSongId && playerDuration > 0 ? playerDuration : activeSong?.duration || 24;
+  const rawDuration = activeSong?.id === currentSongId && playerDuration > 0 ? playerDuration : activeSong?.duration || 24;
+  const duration = capPreviewDuration(rawDuration, role === 'guest', data.plans);
   const elapsed = activeSong?.id === currentSongId ? Math.min(playerCurrentTime, duration) : 0;
   const progressValue = duration > 0 ? Math.round((elapsed / duration) * 1000) : 0;
   const effectiveVol = playerMuted ? 0 : playerVolume;
@@ -488,12 +510,13 @@ export function ConsoleLayout() {
   const showNowPlayingPanel = hasMiniPlayer && nowPlayingOpen && Boolean(activeSong);
 
   return (
-    <div
-      id="console-app"
-      className={[!hasMiniPlayer ? 'no-mini' : '', showNowPlayingPanel ? 'with-now-playing' : '']
-        .filter(Boolean)
-        .join(' ')}
-    >
+    <DetailNavContext.Provider value={openDetail}>
+      <div
+        id="console-app"
+        className={[!hasMiniPlayer ? 'no-mini' : '', showNowPlayingPanel ? 'with-now-playing' : '']
+          .filter(Boolean)
+          .join(' ')}
+      >
       {/* Fixed Topbar */}
       <header id="bar" className={finderOpen ? 'finding' : ''}>
         <button
@@ -563,7 +586,9 @@ export function ConsoleLayout() {
                 </button>
               </div>
               <div id="results">
-                {finderResults.links.length || finderResults.tracks.length ? (
+                {finderResults.links.length ||
+                finderResults.genres.length ||
+                finderResults.tracks.length ? (
                   <>
                     {finderResults.links.map((item) => (
                       <button
@@ -573,11 +598,29 @@ export function ConsoleLayout() {
                         onClick={() => {
                           setFinderOpen(false);
                           setFinderQuery('');
-                          navigate(item.id);
+                          navigateClearingDetail(item.id);
                         }}
                       >
                         <Icon name={item.icon} />
                         {item.label}
+                      </button>
+                    ))}
+                    {finderResults.genres.map(({ genre }) => (
+                      <button
+                        key={`g-${genre.id}`}
+                        type="button"
+                        className="history"
+                        onClick={() => {
+                          setFinderOpen(false);
+                          setFinderQuery('');
+                          openDetail(toGenreDetailTarget(genre));
+                        }}
+                      >
+                        <Icon name="queue" />
+                        <div className="grow">
+                          <strong>{genre.name}</strong>
+                          <small className="sub">Thể loại</small>
+                        </div>
                       </button>
                     ))}
                     {finderResults.tracks.map(({ track }) => (
@@ -873,7 +916,7 @@ export function ConsoleLayout() {
                 >
                   <Icon name="panelRight" />
                 </button>
-                {role === 'admin' ? (
+                {canModerateRole(role) ? (
                   <button
                     type="button"
                     className="icon-btn"
@@ -882,6 +925,7 @@ export function ConsoleLayout() {
                     onClick={() => {
                       setNowPlayingOpen(false);
                       setKaraokeOpen(false);
+                      setQueueOpen(false);
                       stopPlayer();
                     }}
                   >
@@ -1154,6 +1198,7 @@ export function ConsoleLayout() {
         onInspectTrack={setInspectTrackId}
         onOpenDetail={openDetail}
       />
-    </div>
+      </div>
+    </DetailNavContext.Provider>
   );
 }

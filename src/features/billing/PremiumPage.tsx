@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { accessSummary } from '@/auth/permissions';
+import { accessSummary, DEFAULT_PLANS } from '@/auth/permissions';
 import { DataTable } from '@/components/DataTable';
 import { DialogModal, InfoList } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
@@ -47,8 +47,8 @@ export function PremiumPage() {
   }, [activeUid, firestoreRepo]);
 
   const cycle = CYCLES.find((c) => c.id === cycleId) || CYCLES[0];
-  const freePlan = data.plans[1];
-  const premPlan = data.plans[2];
+  const freePlan = data.plans[1] ?? DEFAULT_PLANS[1];
+  const premPlan = data.plans[2] ?? DEFAULT_PLANS[2];
   const visibleOrders = firestoreRepo && activeUid ? userOrders : data.orders.slice(0, 3);
   const visibleSubs = firestoreRepo && activeUid ? userSubs : data.subscriptions.slice(0, 2);
 

@@ -2,22 +2,27 @@ import { useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
 import { DialogModal } from '@/components/DialogModal';
 import { Icon } from '@/components/Icons';
+import { resolveGenreCatalog } from '@/lib/genres';
 import { useDemoStore } from '@/lib/useDemoStore';
 
 export function IntroFooter({
+  hasPlaylists = true,
   onJump,
   onBrowseMode,
   onBrowseGenre,
 }: {
+  hasPlaylists?: boolean;
   onJump: (id: string) => void;
   onBrowseMode: (mode: 'trending' | 'latest') => void;
   onBrowseGenre: (genre: string) => void;
 }) {
   const { openAccessModal } = useAuth();
-  const { publishedSongs } = useDemoStore();
+  const { data, publishedSongs } = useDemoStore();
   const [infoKey, setInfoKey] = useState<'about' | 'terms' | 'privacy' | null>(null);
 
-  const genres = Array.from(new Set(publishedSongs().map((song) => song.genre?.trim()).filter(Boolean))).slice(0, 5);
+  const genres = resolveGenreCatalog(data.genres, publishedSongs(), data.artists)
+    .map((g) => g.name)
+    .slice(0, 5);
 
   const bars = Array.from({ length: 50 }, (_, i) => {
     const x = 2 + i * 4;
@@ -115,15 +120,17 @@ export function IntroFooter({
             <button type="button" onClick={() => onBrowseMode('latest')}>
               Mới phát hành
             </button>
-            <a
-              href="#playlists"
-              onClick={(e) => {
-                e.preventDefault();
-                onJump('playlists');
-              }}
-            >
-              Playlist chọn lọc
-            </a>
+            {hasPlaylists ? (
+              <a
+                href="#playlists"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onJump('playlists');
+                }}
+              >
+                Playlist chọn lọc
+              </a>
+            ) : null}
             <a
               href="#performers"
               onClick={(e) => {

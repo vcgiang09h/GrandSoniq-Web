@@ -6,6 +6,7 @@ import { PeriodPicker, SearchField } from '@/components/DataTable';
 import { Icon } from '@/components/Icons';
 import { EmptyState, PageHeader, SectionBlock, TierPill } from '@/components/StatusTag';
 import { formatDate, formatTime, matchText, num } from '@/lib/format';
+import { resolveGenreEntry, toGenreDetailTarget } from '@/lib/genres';
 import { computeTrendData, exportOverviewReportCsv } from '@/lib/trend';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { DetailTarget } from '@/features/detail/types';
@@ -267,7 +268,19 @@ export function TopChartsPage({
                         </div>
                       </td>
                       <td className="col-hide-sm">
-                        <TierPill>{t.genre || 'Khác'}</TierPill>
+                        {t.genre && onOpenDetail ? (
+                          <button
+                            type="button"
+                            className="tier-pill tier-pill-link"
+                            onClick={() =>
+                              onOpenDetail(toGenreDetailTarget({ id: t.genreId, name: t.genre }))
+                            }
+                          >
+                            {t.genre}
+                          </button>
+                        ) : (
+                          <TierPill>{t.genre || 'Khác'}</TierPill>
+                        )}
                       </td>
                       <td className="col-hide-md">
                         <span className="sub cut">{pubText}</span>
@@ -410,7 +423,13 @@ export function TopChartsPage({
                       key={genre}
                       type="button"
                       className="top-insight-row no-avatar"
-                      onClick={() => setGenreFilter(genreFilter === genre ? 'all' : genre)}
+                      onClick={() => {
+                        if (onOpenDetail) {
+                          onOpenDetail(toGenreDetailTarget(resolveGenreEntry(data.genres, { name: genre })));
+                        } else {
+                          setGenreFilter(genreFilter === genre ? 'all' : genre);
+                        }
+                      }}
                     >
                       <div className="grow">
                         <div className="top-bar-meta">

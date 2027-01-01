@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/auth/useAuth';
-import { accessSummary } from '@/auth/permissions';
+import { accessSummary, DEFAULT_PLANS } from '@/auth/permissions';
 import { Artwork } from '@/components/Artwork';
 import { Icon } from '@/components/Icons';
 import { EmptyState, PageHeader, SectionBlock, TierPill } from '@/components/StatusTag';
 import { AI_PROMPT_SUGGESTIONS, matchTracksForFilter, parseAiPlaylistPrompt } from '@/features/ai/aiMatcher';
+import { useOptionalOpenDetail } from '@/features/detail/detailNavContext';
 import { formatTime } from '@/lib/format';
+import { resolveGenreEntry, toGenreDetailTarget } from '@/lib/genres';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
 import type { AiMatchedTrack, AiPlaylistFilterSpec } from '@/lib/types';
@@ -49,10 +51,11 @@ export function AiPlaylistPage({ onInspectTrack }: { onInspectTrack: (trackId: s
   const { role, navigate, openAccessModal } = useAuth();
   const { data, firestoreRepo, activeUid, artistName, createUserPlaylist, showToast } = useDemoStore();
   const { playTrack } = useAudio();
+  const openDetail = useOptionalOpenDetail();
 
   const s = accessSummary(role);
-  const freePlan = data.plans[1];
-  const premPlan = data.plans[2];
+  const freePlan = data.plans[1] ?? DEFAULT_PLANS[1];
+  const premPlan = data.plans[2] ?? DEFAULT_PLANS[2];
   const dailyLimit = s.roleKey === 'guest' ? 0 : s.effectiveTier === 'premium' ? premPlan.ai : freePlan.ai;
 
   const [prompt, setPrompt] = useState('');
@@ -254,11 +257,24 @@ export function AiPlaylistPage({ onInspectTrack }: { onInspectTrack: (trackId: s
         >
           <div className="ai-filter-summary">
             <div className="ai-filter-tags">
-              {result.filter.includeGenres.map((g) => (
-                <TierPill key={`ig-${g}`} tone="lime">
-                  + {g}
-                </TierPill>
-              ))}
+              {result.filter.includeGenres.map((g) =>
+                openDetail ? (
+                  <button
+                    key={`ig-${g}`}
+                    type="button"
+                    className="tier-pill lime tier-pill-link"
+                    onClick={() =>
+                      openDetail(toGenreDetailTarget(resolveGenreEntry(data.genres, { name: g })))
+                    }
+                  >
+                    + {g}
+                  </button>
+                ) : (
+                  <TierPill key={`ig-${g}`} tone="lime">
+                    + {g}
+                  </TierPill>
+                )
+              )}
               {result.filter.includeMoods.map((m) => (
                 <TierPill key={`im-${m}`}>{m}</TierPill>
               ))}
@@ -295,7 +311,29 @@ export function AiPlaylistPage({ onInspectTrack }: { onInspectTrack: (trackId: s
                       {item.track.name}
                     </button>
                     <small className="sub cut">
-                      {artistName(item.track)} · {item.track.genre} ·{' '}
+                      {artistName(item.track)}
+                      {item.track.genre && openDetail ? (
+                        <>
+                          {' · '}
+                          <button
+                            type="button"
+                            className="sp-genre-link"
+                            onClick={() =>
+                              openDetail(
+                                toGenreDetailTarget({
+                                  id: item.track.genreId,
+                                  name: item.track.genre,
+                                })
+                              )
+                            }
+                          >
+                            {item.track.genre}
+                          </button>
+                        </>
+                      ) : item.track.genre ? (
+                        ` · ${item.track.genre}`
+                      ) : null}
+                      {' · '}
                       {item.track.duration ? formatTime(item.track.duration) : '—'}
                     </small>
                     <div className="ai-reason-row">

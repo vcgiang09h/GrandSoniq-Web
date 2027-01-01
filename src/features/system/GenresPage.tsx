@@ -1,11 +1,19 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { canModerateRole } from '@/auth/permissions';
 import { useAuth } from '@/auth/useAuth';
 import { DialogModal } from '@/components/DialogModal';
+import { GenreShowcaseGrid } from '@/components/GenreShowcaseGrid';
 import { Icon } from '@/components/Icons';
 import { PageHeader } from '@/components/StatusTag';
+import type { DetailTarget } from '@/features/detail/types';
+import { resolveGenreCatalog, toGenreDetailTarget } from '@/lib/genres';
 import { useDemoStore } from '@/lib/useDemoStore';
 
-export function GenresPage() {
+export function GenresPage({
+  onOpenDetail,
+}: {
+  onOpenDetail?: (target: DetailTarget) => void;
+}) {
   const { role } = useAuth();
   const { data, createGenre, deleteGenre } = useDemoStore();
   const isAdmin = role === 'admin';
@@ -13,6 +21,16 @@ export function GenresPage() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+
+  const genreCatalog = useMemo(
+    () =>
+      resolveGenreCatalog(data.genres, data.tracks, data.artists, {
+        includeUnapproved: canModerateRole(role),
+      }),
+    [data.artists, data.genres, data.tracks, role]
+  );
+
+  const managedGenreIds = useMemo(() => new Set(data.genres.map((g) => g.id)), [data.genres]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,25 +67,19 @@ export function GenresPage() {
           ) : undefined
         }
       />
-      <p className="role-note">Không thể xóa thể loại khi vẫn còn bài hát đang sử dụng.</p>
-      <div className="genre-list">
-        {data.genres.map((g) => {
-          const count = data.tracks.filter((t) => t.genreId === g.id).length;
-          return (
-            <div key={g.id} className="genre-row">
-              <div>
-                <b>{g.name}</b>
-                <small>{count} bài hát</small>
-              </div>
-              {isAdmin ? (
-                <button type="button" className="btn small danger" onClick={() => deleteGenre(g.id, role)}>
-                  Xóa
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
+      <p className="role-note">Nhấn vào thể loại để xem danh sách bài hát. Không thể xóa thể loại khi vẫn còn bài hát đang sử dụng.</p>
+      <GenreShowcaseGrid
+        genres={genreCatalog}
+        showCounts
+        onSelectGenre={(g) => onOpenDetail?.(toGenreDetailTarget(g))}
+        onDeleteGenre={
+          isAdmin
+            ? (g) => {
+                if (managedGenreIds.has(g.id)) deleteGenre(g.id, role);
+              }
+            : undefined
+        }
+      />
 
       <DialogModal open={open} title="Thêm thể loại" onClose={() => setOpen(false)}>
         <form onSubmit={handleSave}>

@@ -7,6 +7,7 @@ import { EmptyState, SectionBlock, StatusTag, TierPill } from '@/components/Stat
 import { TrackListTable } from '@/components/TrackListTable';
 import { ShareSongModal } from '@/features/player/ShareSongModal';
 import { formatTime, num } from '@/lib/format';
+import { toGenreDetailTarget } from '@/lib/genres';
 import { isPlayable } from '@/lib/trend';
 import { useAudio } from '@/lib/useAudio';
 import { useDemoStore } from '@/lib/useDemoStore';
@@ -275,7 +276,17 @@ export function TrackDetailPage({
           <div className="track-hero-pills">
             <TierPill tone="lime">{track.kind.toUpperCase()}</TierPill>
             <StatusTag code={track.status} />
-            <TierPill>{track.genre}</TierPill>
+            {track.genre ? (
+              <button
+                type="button"
+                className="tier-pill tier-pill-link"
+                onClick={() =>
+                  onOpenDetail(toGenreDetailTarget({ id: track.genreId, name: track.genre }))
+                }
+              >
+                {track.genre}
+              </button>
+            ) : null}
             {track.isPremium ? <TierPill tone="lime">PREMIUM</TierPill> : null}
           </div>
           <h1>{track.name}</h1>

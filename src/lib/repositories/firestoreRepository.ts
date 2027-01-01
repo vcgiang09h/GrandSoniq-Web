@@ -28,11 +28,13 @@ import {
   artistConverter,
   artistReportConverter,
   auditEntryConverter,
+  buildTierPolicyDocs,
   companyConverter,
   editorialListConverter,
   exportLogConverter,
   genreConverter,
   homeBannerConverter,
+  isPublicPublisherPlaylist,
   isRealImageUrl,
   listeningRoomConverter,
   mapAlbumDoc,
@@ -41,6 +43,7 @@ import {
   orderConverter,
   parseAudioTierDoc,
   reportConverter,
+  resolveTierPlansFromDocs,
   subscriptionConverter,
   trackConverter,
   userConverter,
@@ -367,25 +370,15 @@ export function createFirestoreRepository(
         )
       );
 
-      unsubs.push(
-        onSnapshot(
-          collection(db, COLLECTIONS.publishers).withConverter(companyConverter),
-          (snap) => {
-            const companies = snap.docs.map((d) => d.data());
-            publisherObjMap.clear();
-            for (const c of companies) publisherObjMap.set(c.id, c);
-            listener.onPatch({ companies });
-            emitAllTracks();
-          },
-          reportError(listener, COLLECTIONS.publishers)
-        )
-      );
-
-      // 3. Playlists + 3NF join `playlist_songs` (public + own playlists for signed-in users, all for editor/admin)
-      const publicPlaylists = new Map<string, EditorialList>();
+      // 3. Playlists + 3NF join `playlist_songs` (chỉ đưa playlist publisher/hệ thống vào `lists`; playlist cá nhân của user vào `userPlaylists`)
+      const rawPublicPlaylistDocs = new Map<string, ReturnType<typeof mapPlaylistDoc>>();
       const ownPlaylists = new Map<string, UserPlaylist>();
       const songsByPlaylist = new Map<string, Array<{ songId: string; position: number }>>();
+      const playlistSongUnsubs = new Map<string, Unsubscribe>();
+      let activePlaylistSongIdsKey = '';
+
       const emitPlaylists = () => {
+        const companies = Array.from(publisherObjMap.values());
         const withSongs = (list: EditorialList): EditorialList => {
           const linked = songsByPlaylist.get(list.id);
           if (!linked?.length) return list;
@@ -402,31 +395,94 @@ export function createFirestoreRepository(
             songs: [...linked].sort((a, b) => a.position - b.position).map((x) => x.songId),
           };
         };
+        const curatedLists = Array.from(rawPublicPlaylistDocs.values())
+          .filter((mapped) =>
+            isPublicPublisherPlaylist(mapped.editorial, companies, { includeDisabled: isStaffMod })
+          )
+          .map((mapped) => withSongs(mapped.editorial));
         listener.onPatch({
-          lists: Array.from(publicPlaylists.values()).map(withSongs),
+          lists: curatedLists,
           ...(uid ? { userPlaylists: Array.from(ownPlaylists.values()).map(withPersonalSongs) } : {}),
         });
       };
 
+      // Truy vấn `playlist_songs` theo từng nhóm playlist đọc được (`where('playlist_id', 'in', ...)`)
+      // để tuân thủ `allow read: if mayReadList(...)` trong `firestore.rules` (tránh bị `permission-denied` do doc private).
+      const syncPlaylistSongSubs = () => {
+        const companies = Array.from(publisherObjMap.values());
+        const readableIds = new Set<string>();
+        for (const [pid, mapped] of rawPublicPlaylistDocs.entries()) {
+          if (isPublicPublisherPlaylist(mapped.editorial, companies, { includeDisabled: isStaffMod })) {
+            readableIds.add(pid);
+          }
+        }
+        for (const pid of ownPlaylists.keys()) {
+          readableIds.add(pid);
+        }
+
+        const sortedIds = Array.from(readableIds).sort();
+        const nextKey = sortedIds.join('|');
+        if (nextKey === activePlaylistSongIdsKey) return;
+        activePlaylistSongIdsKey = nextKey;
+
+        for (const unsub of playlistSongUnsubs.values()) unsub();
+        playlistSongUnsubs.clear();
+
+        const validSet = new Set(sortedIds);
+        for (const pid of Array.from(songsByPlaylist.keys())) {
+          if (!validSet.has(pid)) songsByPlaylist.delete(pid);
+        }
+        if (!sortedIds.length) return;
+
+        const CHUNK_SIZE = 30;
+        for (let i = 0; i < sortedIds.length; i += CHUNK_SIZE) {
+          const chunk = sortedIds.slice(i, i + CHUNK_SIZE);
+          const chunkKey = chunk.join('|');
+          const chunkSet = new Set(chunk);
+          const q =
+            chunk.length === 1
+              ? query(collection(db, COLLECTIONS.playlistSongs), where('playlist_id', '==', chunk[0]))
+              : query(collection(db, COLLECTIONS.playlistSongs), where('playlist_id', 'in', chunk));
+          const unsub = onSnapshot(
+            q,
+            (snap) => {
+              for (const pid of chunkSet) {
+                songsByPlaylist.delete(pid);
+              }
+              for (const d of snap.docs) {
+                const raw = d.data() as Record<string, unknown>;
+                const pid = typeof raw.playlist_id === 'string' ? raw.playlist_id : '';
+                const sid = typeof raw.song_id === 'string' ? raw.song_id : '';
+                if (!pid || !sid) continue;
+                const arr = songsByPlaylist.get(pid) ?? [];
+                arr.push({ songId: sid, position: Number(raw.position ?? arr.length + 1) || 0 });
+                songsByPlaylist.set(pid, arr);
+              }
+              emitPlaylists();
+            },
+            reportError(listener, `${COLLECTIONS.playlistSongs}(${chunk.length})`)
+          );
+          playlistSongUnsubs.set(chunkKey, unsub);
+        }
+      };
+
+      const refreshPlaylistsAndSongs = () => {
+        emitPlaylists();
+        syncPlaylistSongSubs();
+      };
+
       unsubs.push(
         onSnapshot(
-          collection(db, COLLECTIONS.playlistSongs),
+          collection(db, COLLECTIONS.publishers).withConverter(companyConverter),
           (snap) => {
-            songsByPlaylist.clear();
-            for (const d of snap.docs) {
-              const raw = d.data() as Record<string, unknown>;
-              const pid = typeof raw.playlist_id === 'string' ? raw.playlist_id : '';
-              const sid = typeof raw.song_id === 'string' ? raw.song_id : '';
-              if (!pid || !sid) continue;
-              const arr = songsByPlaylist.get(pid) ?? [];
-              arr.push({ songId: sid, position: Number(raw.position ?? arr.length + 1) || 0 });
-              songsByPlaylist.set(pid, arr);
-            }
-            emitPlaylists();
+            const companies = snap.docs.map((d) => d.data());
+            publisherObjMap.clear();
+            for (const c of companies) publisherObjMap.set(c.id, c);
+            listener.onPatch({ companies });
+            emitAllTracks();
+            refreshPlaylistsAndSongs();
           },
-          () => {
-            // Có thể rule chặn đọc playlist_songs của playlist private khi chưa lọc
-          }
+          reportError(listener, COLLECTIONS.publishers)
         )
       );
 
@@ -436,17 +492,15 @@ export function createFirestoreRepository(
             ? collection(db, COLLECTIONS.playlists)
             : query(collection(db, COLLECTIONS.playlists), where('is_public', '==', true)),
           (snap) => {
-            publicPlaylists.clear();
+            rawPublicPlaylistDocs.clear();
             for (const d of snap.docs) {
               const mapped = mapPlaylistDoc(d.id, d.data() as Record<string, unknown>);
-              if (mapped.category !== 'user' || mapped.ownerId === 'system' || isStaffMod || mapped.isPublic) {
-                publicPlaylists.set(d.id, mapped.editorial);
-              }
+              rawPublicPlaylistDocs.set(d.id, mapped);
               if (uid && mapped.ownerId === uid) {
                 ownPlaylists.set(d.id, mapped.personal);
               }
             }
-            emitPlaylists();
+            refreshPlaylistsAndSongs();
           },
           reportError(listener, COLLECTIONS.playlists)
         )
@@ -462,7 +516,7 @@ export function createFirestoreRepository(
                 const mapped = mapPlaylistDoc(d.id, d.data() as Record<string, unknown>);
                 ownPlaylists.set(d.id, mapped.personal);
               }
-              emitPlaylists();
+              refreshPlaylistsAndSongs();
             },
             reportError(listener, `${COLLECTIONS.playlists}(owner)`)
           )
@@ -498,30 +552,16 @@ export function createFirestoreRepository(
         );
       }
 
-      // 6. Tier Policies (`tier_policies`: `free`, `premium`)
+      // 6. Tier Policies (`tier_policies`: `free`, `premium`, hỗ trợ fallback `guest` nếu có)
       unsubs.push(
         onSnapshot(
           collection(db, COLLECTIONS.tierPolicies),
           (snap) => {
-            if (snap.empty) return;
-            const freeDoc = snap.docs.find((d) => d.id === 'free')?.data() as Record<string, unknown> | undefined;
-            const premDoc = snap.docs.find((d) => d.id === 'premium')?.data() as Record<string, unknown> | undefined;
-            listener.onPatch({
-              plans: [
-                { name: 'Khách', preview: Number(freeDoc?.preview_seconds ?? 30), ai: 0, quality: '128 kbps' },
-                {
-                  name: 'Free',
-                  skip: Number(freeDoc?.daily_skip_limit ?? 6),
-                  ai: Number(freeDoc?.daily_ai_playlist_limit ?? 2),
-                  quality: 'Tiêu chuẩn',
-                },
-                {
-                  name: 'Premium',
-                  ai: Number(premDoc?.daily_ai_playlist_limit ?? 50),
-                  quality: 'Lossless',
-                },
-              ],
-            });
+            const mappedDocs = snap.docs.map((d) => ({
+              id: d.id,
+              data: d.data() as Record<string, unknown>,
+            }));
+            listener.onPatch({ plans: resolveTierPlansFromDocs(mappedDocs) });
           },
           () => {
             // Optional fallback
@@ -606,6 +646,8 @@ export function createFirestoreRepository(
       }
 
       return () => {
+        for (const unsub of playlistSongUnsubs.values()) unsub();
+        playlistSongUnsubs.clear();
         for (const unsub of unsubs) unsub();
       };
     },
@@ -921,27 +963,9 @@ export function createFirestoreRepository(
     async updateDiscoveryConfig(patch: Partial<DiscoveryConfig>, audit?: AuditMeta): Promise<void> {
       const batch = writeBatch(db);
       if (patch.plans) {
-        const freePlan = patch.plans[1];
-        const premPlan = patch.plans[2];
-        if (freePlan) {
-          batch.set(
-            doc(db, COLLECTIONS.tierPolicies, 'free'),
-            {
-              daily_skip_limit: freePlan.skip ?? 6,
-              daily_ai_playlist_limit: freePlan.ai ?? 2,
-            },
-            { merge: true }
-          );
-        }
-        if (premPlan) {
-          batch.set(
-            doc(db, COLLECTIONS.tierPolicies, 'premium'),
-            {
-              daily_ai_playlist_limit: premPlan.ai ?? 50,
-            },
-            { merge: true }
-          );
-        }
+        const tierDocs = buildTierPolicyDocs(patch.plans);
+        batch.set(doc(db, COLLECTIONS.tierPolicies, 'free'), tierDocs.free, { merge: true });
+        batch.set(doc(db, COLLECTIONS.tierPolicies, 'premium'), tierDocs.premium, { merge: true });
       }
       if (patch.spotlight !== undefined || patch.ranking !== undefined) {
         batch.set(

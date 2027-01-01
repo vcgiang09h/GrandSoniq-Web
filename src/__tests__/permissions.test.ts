@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accessSummary,
-  allowedPagesForRole,
-  checkPerm,
+  DEFAULT_GUEST_PREVIEW_SECONDS,
+  DEFAULT_PLANS,
   NAVIGATION,
   ROLE_KEYS,
+  accessSummary,
+  allowedPagesForRole,
+  canModerateRole,
+  capPreviewDuration,
+  checkPerm,
+  clampPreviewSeekSeconds,
+  resolveGuestPreviewSeconds,
 } from '@/auth/permissions';
 
 describe('permissions & RBAC matrix', () => {
@@ -96,5 +102,35 @@ describe('permissions & RBAC matrix', () => {
     expect(checkPerm('REVIEW_SUBMISSIONS', 'artist').ok).toBe(false);
     expect(checkPerm('MANAGE_USERS', 'admin').ok).toBe(true);
     expect(checkPerm('MANAGE_USERS', 'editor').ok).toBe(false);
+  });
+
+  it('defaults guest preview to 15s, honors longer DB tiers, and caps seek/duration', () => {
+    expect(DEFAULT_GUEST_PREVIEW_SECONDS).toBe(15);
+    expect(DEFAULT_PLANS[0].preview).toBe(15);
+    expect(resolveGuestPreviewSeconds(undefined)).toBe(15);
+    expect(resolveGuestPreviewSeconds([{ name: 'Khách', preview: 10, ai: 0, quality: '128 kbps' }])).toBe(15);
+    expect(resolveGuestPreviewSeconds([{ name: 'Khách', preview: 45, ai: 0, quality: '128 kbps' }])).toBe(45);
+
+    const longerPlans = [{ name: 'Khách', preview: 45, ai: 0, quality: '128 kbps' }, ...DEFAULT_PLANS.slice(1)];
+    expect(checkPerm('STREAM_FULL_TRACK', 'guest').msg).toContain('15');
+    expect(checkPerm('STREAM_FULL_TRACK', 'guest', longerPlans).msg).toContain('45');
+
+    expect(capPreviewDuration(180, true)).toBe(15);
+    expect(capPreviewDuration(180, true, longerPlans)).toBe(45);
+    expect(capPreviewDuration(12, true)).toBe(12);
+    expect(capPreviewDuration(180, false)).toBe(180);
+
+    expect(clampPreviewSeekSeconds(25, true)).toEqual({ seconds: 14.9, clamped: true, limit: 15 });
+    expect(clampPreviewSeekSeconds(10, true)).toEqual({ seconds: 10, clamped: false, limit: 15 });
+    expect(clampPreviewSeekSeconds(25, true, longerPlans)).toEqual({ seconds: 25, clamped: false, limit: 45 });
+    expect(clampPreviewSeekSeconds(60, false)).toEqual({ seconds: 60, clamped: false, limit: 15 });
+  });
+
+  it('grants moderation/miniplayer-close capability to both admin and editor', () => {
+    expect(canModerateRole('admin')).toBe(true);
+    expect(canModerateRole('editor')).toBe(true);
+    expect(canModerateRole('artist')).toBe(false);
+    expect(canModerateRole('publisher')).toBe(false);
+    expect(canModerateRole('free')).toBe(false);
   });
 });

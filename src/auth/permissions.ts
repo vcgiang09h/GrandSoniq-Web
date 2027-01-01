@@ -22,7 +22,7 @@ export const ROLES: Record<RoleKey, RoleMeta> = {
     adminRole: null,
     status: 'active',
     email: '',
-    desc: 'Nghe thử 30 giây và khám phá kho nhạc công khai.',
+    desc: 'Nghe thử 15 giây (hoặc theo cấu hình hệ thống) và khám phá kho nhạc công khai.',
   },
   free: {
     label: 'Người nghe · Free',
@@ -257,22 +257,64 @@ export function accessSummary(roleKey: RoleKey): AccessSummary {
   };
 }
 
+export const DEFAULT_GUEST_PREVIEW_SECONDS = 15;
+
+export const DEFAULT_PLANS: TierPlan[] = [
+  { name: 'Khách', preview: DEFAULT_GUEST_PREVIEW_SECONDS, ai: 0, quality: '128 kbps' },
+  { name: 'Free', skip: 6, ai: 2, quality: 'Tiêu chuẩn' },
+  { name: 'Premium', ai: 50, quality: 'Lossless' },
+];
+
+export function resolveGuestPreviewSeconds(plans?: TierPlan[]): number {
+  const raw = plans?.[0]?.preview;
+  return typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+    ? Math.max(DEFAULT_GUEST_PREVIEW_SECONDS, Math.round(raw))
+    : DEFAULT_GUEST_PREVIEW_SECONDS;
+}
+
+export function capPreviewDuration(
+  rawDuration: number,
+  isGuestLimited: boolean,
+  plans?: TierPlan[]
+): number {
+  const safeRaw = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 24;
+  if (!isGuestLimited) return safeRaw;
+  return Math.min(safeRaw, resolveGuestPreviewSeconds(plans));
+}
+
+export function clampPreviewSeekSeconds(
+  targetSeconds: number,
+  isGuestLimited: boolean,
+  plans?: TierPlan[]
+): { seconds: number; clamped: boolean; limit: number } {
+  const limit = resolveGuestPreviewSeconds(plans);
+  const safeTarget = Number.isFinite(targetSeconds) ? Math.max(0, targetSeconds) : 0;
+  if (!isGuestLimited) {
+    return { seconds: safeTarget, clamped: false, limit };
+  }
+  if (safeTarget >= limit) {
+    return { seconds: Math.max(0, limit - 0.1), clamped: true, limit };
+  }
+  return { seconds: safeTarget, clamped: false, limit };
+}
+
 export function checkPerm(perm: string, roleKey: RoleKey, plans?: TierPlan[]): PermResult {
   const s = accessSummary(roleKey);
   if (s.isLocked) {
     return { ok: false, reason: 'ACCOUNT_LOCKED', msg: 'Tài khoản đang bị khóa — bị từ chối mọi thao tác.' };
   }
-  const guestPlan = plans?.[0] ?? { name: 'Khách', preview: 30, ai: 0, quality: '128 kbps' };
-  const freePlan = plans?.[1] ?? { name: 'Free', skip: 6, ai: 0, quality: 'Tiêu chuẩn' };
-  const premPlan = plans?.[2] ?? { name: 'Premium', ai: 50, quality: 'Lossless' };
+  const guestPreviewSeconds = resolveGuestPreviewSeconds(plans);
+  const freePlan = plans?.[1] ?? DEFAULT_PLANS[1];
+  const premPlan = plans?.[2] ?? DEFAULT_PLANS[2];
 
   switch (perm) {
     case 'BROWSE_CATALOG':
     case 'STREAM_PREVIEW_30S':
+    case 'STREAM_PREVIEW':
       return { ok: true, msg: 'Mọi vai trò đang hoạt động đều xem được.' };
     case 'STREAM_FULL_TRACK':
       return s.roleKey === 'guest'
-        ? { ok: false, reason: 'PREVIEW_LIMIT_REACHED', msg: `Khách chỉ nghe thử ${guestPlan.preview ?? 30} giây.` }
+        ? { ok: false, reason: 'PREVIEW_LIMIT_REACHED', msg: `Khách chỉ nghe thử ${guestPreviewSeconds} giây.` }
         : { ok: true, msg: 'Đã đăng nhập.' };
     case 'STREAM_HIGH_QUALITY':
       return s.effectiveTier === 'premium'
